@@ -1,0 +1,55 @@
+package com.sothuchi.app.ui.components
+
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import com.sothuchi.app.domain.AmountInput
+import com.sothuchi.app.domain.group
+import com.sothuchi.app.ui.LocalVi
+
+/** Text field for an amount in đồng: digits only, shown grouped (1.250.000) while typing. */
+@Composable
+fun MoneyField(value: Long, onChange: (Long) -> Unit, label: String, modifier: Modifier = Modifier) {
+    val vi = LocalVi.current
+    OutlinedTextField(
+        value = if (value <= 0) "" else value.toString(),
+        onValueChange = { s ->
+            val d = s.filter(Char::isDigit).trimStart('0').take(AmountInput.MAX_DIGITS)
+            onChange(d.toLongOrNull() ?: 0L)
+        },
+        label = { Text(label) },
+        suffix = { Text("₫") },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        visualTransformation = ThousandsTransformation(vi),
+        modifier = modifier,
+    )
+}
+
+/** Shows "1250000" as "1.250.000" (or "1,250,000") and keeps the cursor in the right place. */
+class ThousandsTransformation(private val vi: Boolean) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        if (raw.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+        val out = group(raw.toLong(), vi)
+        // A separator goes before digit i (i >= 1) when (length - i) is a multiple of 3. The cursor before
+        // digit k therefore has every separator in front of digits 1..k-1 to its left.
+        fun sepsBefore(k: Int): Int = (1 until k).count { (raw.length - it) % 3 == 0 }
+        val mapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int {
+                val k = offset.coerceIn(0, raw.length)
+                return k + sepsBefore(k)
+            }
+            override fun transformedToOriginal(offset: Int): Int =
+                (0 until offset.coerceIn(0, out.length)).count { out[it].isDigit() }
+        }
+        return TransformedText(AnnotatedString(out), mapping)
+    }
+}

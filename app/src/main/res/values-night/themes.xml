@@ -1,0 +1,8 @@
+<resources>
+    <!-- Dark window background, so the app doesn't flash white while it starts in dark mode. -->
+    <style name="Theme.SoThuChi" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">#FF0E0F11</item>
+    </style>
+</resources>
