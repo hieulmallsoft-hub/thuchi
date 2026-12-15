@@ -251,6 +251,16 @@ private fun SignInForm(cloud: Cloud) {
             tr("or with email", "hoặc dùng email"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    } else if (com.sothuchi.app.BuildConfig.DEBUG) {
+        // For whoever builds the app: say why there is no Google button instead of leaving it out silently.
+        Text(
+            tr(
+                "Google sign-in is off in this build: add the SHA-1, turn on Google in Firebase, then download google-services.json again (see FIREBASE.md).",
+                "Đăng nhập Google chưa bật ở bản này: thêm SHA-1, bật Google trong Firebase rồi tải lại google-services.json (xem FIREBASE.md).",
+            ),
+            Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+        )
     }
     OutlinedTextField(
         email, { edited { email = it.take(100) } }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true,
