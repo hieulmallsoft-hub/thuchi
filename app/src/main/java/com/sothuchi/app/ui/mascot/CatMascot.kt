@@ -43,6 +43,8 @@ fun CatMascot(
     mood: CatMood, modifier: Modifier = Modifier, gentle: Boolean = false, startedAt: Long? = null,
     /** Where the eyes glance, each from -1 to 1; read while drawing, so a change never recomposes anything. */
     look: () -> Offset = { Offset.Zero },
+    /** Changes the pose just before it is drawn: how a scene (playing with yarn, peeking) moves paws and head. */
+    adjust: (CatPose) -> CatPose = { it },
 ) {
     val still = reducedMotion()
     val start = remember(mood, startedAt) { startedAt ?: mascotClock() }
@@ -80,6 +82,8 @@ fun CatMascot(
         // The time is read here, inside the draw step, so a new frame only redraws the canvas.
         val t = if (still) 1f else seconds
         val glance = look()
-        drawCat(catPose(shown, t, gentle).copy(lookX = glance.x, lookY = glance.y))
+        val base = catPose(shown, t, gentle)
+        // Looking sideways tips the head a little the same way, so the glance reads as attention, not just eyes.
+        drawCat(adjust(base.copy(lookX = glance.x, lookY = glance.y, headTilt = base.headTilt + glance.x * 4f)))
     }
 }

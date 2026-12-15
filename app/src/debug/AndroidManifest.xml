@@ -7,5 +7,10 @@
             android:name=".MascotGalleryActivity"
             android:exported="true"
             android:theme="@style/Theme.SoThuChi" />
+        <!-- Shows the motion pieces (yarn, peek, jar, tree, calendar, wallet, badges); see FxGalleryActivity. -->
+        <activity
+            android:name=".FxGalleryActivity"
+            android:exported="true"
+            android:theme="@style/Theme.SoThuChi" />
     </application>
 </manifest>

@@ -19,6 +19,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.graphicsLayer
+import com.sothuchi.app.ui.fx.FloatingDecor
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.*
@@ -111,8 +114,12 @@ fun HomeScreen(
     val catCentre = remember { mutableStateOf(Offset.Zero) }
     var origin by remember { mutableStateOf(Offset.Zero) }
     val reach = with(LocalDensity.current) { 220.dp.toPx() }
+    val listState = rememberLazyListState()
+    // How far the page has scrolled while the header is still in view; the layers behind move at their own pace.
+    val scrolled = remember(listState) { { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset.toFloat() else 0f } }
     LazyColumn(
-        Modifier.fillMaxSize()
+        state = listState,
+        modifier = Modifier.fillMaxSize()
             .onGloballyPositioned { origin = it.positionInRoot() }
             .pointerInput(reach) {
                 awaitPointerEventScope {
@@ -141,7 +148,7 @@ fun HomeScreen(
                 val prevSoFar = data.txns.filter {
                     it.type == TxnType.EXPENSE && YearMonth.from(it.date) == ym.minusMonths(1) && it.date.dayOfMonth <= today.dayOfMonth
                 }.sumOf { it.amount }
-                CatHeader(mascot, total, percentChange(month.expense, prevSoFar), hideAmounts, fmt, onToggleHide, balanceModifier, look, catCentre)
+                CatHeader(mascot, total, percentChange(month.expense, prevSoFar), hideAmounts, fmt, onToggleHide, balanceModifier, look, catCentre, scrolled)
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.appear(2).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickAction(Icons.Outlined.AccountBalanceWallet, tr("Expense", "Chi tiêu"), Color(0xFFE66F5E)) { onNew(TxnType.EXPENSE) }
@@ -200,7 +207,7 @@ fun HomeScreen(
                     SectionTitle(tr("Recent", "Gần đây"), if (data.txns.isEmpty()) null else tr("See all", "Xem tất cả"), onSeeHistory)
                 }
                 if (data.txns.isEmpty()) {
-                    EmptyState("✍️", tr("Tap + to record your first expense. It only takes a few seconds.", "Bấm + để ghi khoản chi đầu tiên. Chỉ mất vài giây thôi."))
+                    EmptyState("✍️", tr("Tap + to record your first expense. It only takes a few seconds.", "Bấm + để ghi khoản chi đầu tiên. Chỉ mất vài giây thôi."), yarn = true)
                 } else data.txns.take(6).forEachIndexed { i, t ->
                     Box(Modifier.appear(7 + i, distance = 16f)) { TxnRow(t, cats, wallets, hideAmounts) { onOpenTxn(t) } }
                 }
@@ -288,7 +295,7 @@ fun HomeScreen(
 @Composable
 private fun CatHeader(
     mascot: MascotDirector, total: Long, change: Int?, hidden: Boolean, fmt: (Long) -> String, onToggleHide: () -> Unit, balanceModifier: Modifier = Modifier,
-    look: State<Offset>, catCentre: MutableState<Offset>,
+    look: State<Offset>, catCentre: MutableState<Offset>, scrolled: () -> Float,
 ) {
     val vi = LocalVi.current
     // What the cat is reacting to, if anything; looked up again whenever something new happens.
@@ -306,7 +313,9 @@ private fun CatHeader(
 
         // Soft clouds behind the card.
         val cloud = if (dark) Color(0x14FFB4A6) else Color(0xFFFFE4DC)
-        Canvas(Modifier.fillMaxWidth().height(cardTop + 40.dp).offset(y = 14.dp)) {
+        // Layers at different depths: sparkles drift fastest, clouds a little, the cat least (parallax).
+        FloatingDecor(Modifier.matchParentSize().graphicsLayer { translationY = scrolled() * 0.7f }, seed = 3, count = 6)
+        Canvas(Modifier.fillMaxWidth().height(cardTop + 40.dp).offset(y = 14.dp).graphicsLayer { translationY = scrolled() * 0.45f }) {
             fun puff(x: Float, y: Float, r: Float) = drawCircle(cloud, r.dp.toPx(), Offset(x * size.width, y.dp.toPx()))
             puff(0.06f, 112f, 30f); puff(0.16f, 122f, 36f)
             puff(0.84f, 116f, 34f); puff(0.95f, 106f, 28f)
@@ -315,7 +324,7 @@ private fun CatHeader(
         // Its lower body sits behind the card. The drawing has head room above the cat for jumps.
         CatMascot(
             playing?.mood ?: CatMood.IDLE,
-            Modifier.align(Alignment.TopEnd).padding(end = 34.dp).offset(y = cardTop - wave * 1.04f).width(wave * 1.14f)
+            Modifier.align(Alignment.TopEnd).padding(end = 34.dp).offset(y = cardTop - wave * 1.04f).width(wave * 1.14f).graphicsLayer { translationY = scrolled() * 0.2f }
                 .onGloballyPositioned { catCentre.value = it.positionInRoot() + Offset(it.size.width * 0.5f, it.size.height * 0.4f) },
             gentle = playing?.gentle == true, startedAt = playing?.startedAt,
             look = { Offset(lookX.value, lookY.value) },

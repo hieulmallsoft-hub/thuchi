@@ -1,5 +1,18 @@
 package com.sothuchi.app.ui.screens
 
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import com.sothuchi.app.domain.Achievement
+import com.sothuchi.app.domain.daysWithEntries
+import com.sothuchi.app.domain.savingOf
+import com.sothuchi.app.domain.treeStage
+import com.sothuchi.app.ui.fx.AchievementBadge
+import com.sothuchi.app.ui.fx.FinancialTree
+import com.sothuchi.app.ui.fx.PageFlip
+import com.sothuchi.app.ui.fx.PawCalendar
+import com.sothuchi.app.ui.fx.SavingsJar
+import com.sothuchi.app.ui.fx.achievementText
+import com.sothuchi.app.ui.motion.LocalReduceMotion
 import com.sothuchi.app.ui.MASKED
 import com.sothuchi.app.ui.LocalHideAmounts
 import androidx.compose.animation.core.tween
@@ -48,11 +61,54 @@ import java.time.YearMonth
 
 /** Where the money went in a month: by category, by day, and against previous months. */
 @Composable
-fun StatsScreen(data: Snapshot, onCategory: (categoryId: Long?, month: YearMonth) -> Unit) {
+fun StatsScreen(data: Snapshot, unlocked: Set<String> = emptySet(), onCategory: (categoryId: Long?, month: YearMonth) -> Unit) {
     val vi = LocalVi.current
     var ym by rememberSaveable { mutableStateOf(YearMonth.now()) }
     var type by rememberSaveable { mutableStateOf(TxnType.EXPENSE) }
+    // The entrance of the cards plays once; turning to another month only turns the page.
+    val first = remember { ym }
+    var flipped by remember { mutableStateOf(false) }
+    LaunchedEffect(ym) { if (ym != first) flipped = true }
+    var drag by remember { mutableStateOf(0f) }
 
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { drag = 0f },
+                    onDragEnd = {
+                        // Swipe left for the next month, right for the one before.
+                        if (drag < -120f) ym = ym.plusMonths(1) else if (drag > 120f) ym = ym.minusMonths(1)
+                        drag = 0f
+                    },
+                    onDragCancel = { drag = 0f },
+                ) { _, amount -> drag += amount }
+            },
+    ) {
+        ScreenTitle(tr("Reports", "Thống kê")) { MonthSwitcher(ym, { ym = it }) }
+        PillToggle(listOf(TxnType.EXPENSE to tr("Spending", "Chi tiêu"), TxnType.INCOME to tr("Income", "Thu nhập")), type, { type = it })
+        Spacer(Modifier.height(16.dp))
+        CompositionLocalProvider(LocalReduceMotion provides (LocalReduceMotion.current || flipped)) {
+            PageFlip(ym, { from, to -> to > from }) { m -> StatsMonth(data, m, type, onCategory) }
+        }
+        Spacer(Modifier.height(14.dp))
+        SectionCard {
+            SectionTitle(tr("Badges", "Huy hiệu"))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Achievement.entries.forEach { a ->
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                        AchievementBadge(a, a.id in unlocked)
+                        Text(achievementText(a).title, style = MaterialTheme.typography.labelSmall, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatsMonth(data: Snapshot, ym: YearMonth, type: TxnType, onCategory: (categoryId: Long?, month: YearMonth) -> Unit) {
+    val vi = LocalVi.current
     val shares = byCategory(data.txns, data.categories, ym, type)
     val sum = summary(data.txns, ym)
     val total = if (type == TxnType.EXPENSE) sum.expense else sum.income
@@ -60,23 +116,7 @@ fun StatsScreen(data: Snapshot, onCategory: (categoryId: Long?, month: YearMonth
     val cutoff = if (ym == YearMonth.now()) LocalDate.now().dayOfMonth else 31
     val prevTotal = data.txns.filter { it.type == type && YearMonth.from(it.date) == ym.minusMonths(1) && it.date.dayOfMonth <= cutoff }.sumOf { it.amount }
     val change = percentChange(total, prevTotal)
-
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
-        ScreenTitle(tr("Reports", "Thống kê")) { MonthSwitcher(ym, { ym = it }) }
-        PillToggle(listOf(TxnType.EXPENSE to tr("Spending", "Chi tiêu"), TxnType.INCOME to tr("Income", "Thu nhập")), type, { type = it })
-        Spacer(Modifier.height(16.dp))
-
-        // Going to another month slides the figures in from the side the month lies on (the charts redraw themselves).
-        val slide = remember { Animatable(0f) }
-        var shownMonth by remember { mutableStateOf(ym) }
-        LaunchedEffect(ym) {
-            if (ym == shownMonth) return@LaunchedEffect
-            val dir = if (ym > shownMonth) 1f else -1f
-            shownMonth = ym
-            slide.snapTo(dir)
-            slide.animateTo(0f, Motion.settle())
-        }
-        Column(Modifier.graphicsLayer { translationX = slide.value * 28.dp.toPx(); alpha = 1f - 0.7f * kotlin.math.abs(slide.value) }) {
+    Column {
         HeroCard(Modifier.appear(0)) {
             Text(tr("Net this month", "Chênh lệch tháng"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AnimatedAmount(
@@ -174,6 +214,28 @@ fun StatsScreen(data: Snapshot, onCategory: (categoryId: Long?, month: YearMonth
                 Box(Modifier.size(10.dp).clip(CircleShape).background(Red)); Text("  " + tr("Spending", "Chi"), style = MaterialTheme.typography.labelSmall)
             }
         }
+        Spacer(Modifier.height(14.dp))
+
+        // Kept share of the month's income, from the entries themselves (no savings goal in the app).
+        SectionCard(Modifier.appear(4)) {
+            val kept = savingOf(data.txns, ym)
+            SectionTitle(tr("Kept this month", "Tiết kiệm được"))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                SavingsJar(kept.saved, kept.rate, memoryKey = "stats-" + ym)
+                FinancialTree(treeStage(kept.rate))
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                if (kept.income <= 0) tr("No income recorded yet, so nothing to keep.", "Chưa ghi khoản thu nào nên chưa có gì để dành.")
+                else tr("Kept ", "Dành được ") + money(kept.saved) + " (" + (kept.rate * 100).toInt() + "%)",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+
+        SectionCard(Modifier.appear(5)) {
+            SectionTitle(tr("Days with entries", "Ngày có ghi chép"))
+            PawCalendar(ym, daysWithEntries(data.txns, ym), Modifier.fillMaxWidth())
         }
     }
 }

@@ -231,10 +231,11 @@ fun AmountText(type: TxnType, amount: Long, style: androidx.compose.ui.text.Text
 }
 
 @Composable
-fun EmptyState(icon: String, text: String, modifier: Modifier = Modifier, cat: Boolean = true) {
+fun EmptyState(icon: String, text: String, modifier: Modifier = Modifier, cat: Boolean = true, yarn: Boolean = false) {
     Column(modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         // Nothing here yet, so the cat naps; [icon] is used where a second sleeping cat would be too many.
-        if (cat) CatMascot(CatMood.SLEEP, Modifier.width(128.dp))
+        if (cat && yarn) com.sothuchi.app.ui.fx.CatYarn()
+        else if (cat) CatMascot(CatMood.SLEEP, Modifier.width(128.dp))
         else Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
             FloatingEmoji(icon, 32.sp)
         }

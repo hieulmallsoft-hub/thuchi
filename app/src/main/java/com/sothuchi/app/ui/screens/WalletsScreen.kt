@@ -71,8 +71,17 @@ fun WalletsScreen(
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(20.dp, 4.dp, 20.dp, 110.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 HeroCard(heroModifier) {
-                    Text(tr("Total", "Tổng cộng"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AnimatedAmount(active.sumOf { bal[it.id] ?: 0 }, { formatMoney(it, vi) }, style = MaterialTheme.typography.headlineMedium, memoryKey = "walletsTotal")
+                    // The wallet opens by itself a moment after arriving (its coins pop out); a tap closes or opens it.
+                    var walletOpen by remember { mutableStateOf(false) }
+                    val calmWallet = com.sothuchi.app.ui.motion.LocalReduceMotion.current
+                    LaunchedEffect(Unit) { if (!calmWallet) { kotlinx.coroutines.delay(450); walletOpen = true } }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("Total", "Tổng cộng"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            AnimatedAmount(active.sumOf { bal[it.id] ?: 0 }, { formatMoney(it, vi) }, style = MaterialTheme.typography.headlineMedium, memoryKey = "walletsTotal")
+                        }
+                        com.sothuchi.app.ui.fx.WalletOpening(walletOpen, { walletOpen = !walletOpen })
+                    }
                     if (active.size >= 2) {
                         Spacer(Modifier.height(12.dp))
                         Button(onClick = onTransfer) {

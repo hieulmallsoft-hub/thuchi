@@ -12,6 +12,13 @@ import kotlin.math.roundToInt
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.ui.layout.onSizeChanged
 import com.sothuchi.app.ui.components.AddFan
+import androidx.compose.ui.platform.LocalContext
+import com.sothuchi.app.data.AchievementStore
+import com.sothuchi.app.domain.Achievement
+import com.sothuchi.app.domain.earned
+import com.sothuchi.app.ui.fx.AchievementUnlock
+import com.sothuchi.app.ui.fx.CatPeek
+import com.sothuchi.app.ui.fx.PawTapFx
 import com.sothuchi.app.ui.components.PawSwipe
 import com.sothuchi.app.ui.components.SaveFx
 import com.sothuchi.app.ui.components.SaveKind
@@ -284,6 +291,24 @@ class MainActivity : FragmentActivity() {
                 if (lastPaw == 0L || now - lastPaw > PAW_EVERY_MS) { lastPaw = now; paws++ }
             }
         }
+        // Badges: what the entries reach is compared with what was already unlocked. The first look records
+        // silently; only goals reached afterwards are celebrated (one at a time, never over a screen change).
+        val context = LocalContext.current
+        val achievements = remember { AchievementStore(context) }
+        var unlockedIds by remember { mutableStateOf(achievements.unlocked()) }
+        var celebrate by remember { mutableStateOf<Achievement?>(null) }
+        val txnsNow = data?.txns
+        LaunchedEffect(txnsNow) {
+            val list = txnsNow ?: return@LaunchedEffect
+            val reached = earned(list)
+            val fresh = reached.filter { it.id !in achievements.unlocked() }
+            val celebrateIt = achievements.started && fresh.isNotEmpty() && !calm
+            achievements.record(reached)
+            unlockedIds = achievements.unlocked()
+            if (celebrateIt && celebrate == null) celebrate = fresh.first()
+        }
+        var pawTaps by remember { mutableIntStateOf(0) }
+        LaunchedEffect(fan) { if (fan && !calm) pawTaps++ }
         val msgDeleted = tr("Entry deleted", "Đã xóa ghi chép")
         val msgUndo = tr("Undo", "Hoàn tác")
         // Deleting always offers Undo, from the edit screen and from a swipe in History.
@@ -401,7 +426,7 @@ class MainActivity : FragmentActivity() {
                 }
                 composable(R_.STATS) {
                     Box(tab) {
-                        StatsScreen(snapshot) { cat, month -> nav.open("${R_.DETAIL}?month=$month&cat=${cat ?: -1}") }
+                        StatsScreen(snapshot, unlockedIds) { cat, month -> nav.open("${R_.DETAIL}?month=$month&cat=${cat ?: -1}") }
                     }
                 }
                 composable(R_.SETTINGS) {
@@ -415,6 +440,8 @@ class MainActivity : FragmentActivity() {
                                 openBudgets = { nav.open(R_.BUDGETS) }, openAccount = { nav.open(R_.ACCOUNT) },
                             ),
                         )
+                        // A cat looks over the edge of the bar now and then (not while animations are off).
+                        CatPeek(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp))
                     }
                 }
                 composable(
@@ -466,6 +493,8 @@ class MainActivity : FragmentActivity() {
             }
             }
             PawSwipe(paws)
+            PawTapFx(pawTaps, (bars.calculateBottomPadding() - BUTTON_RISE).coerceAtLeast(0.dp))
+            AchievementUnlock(celebrate, onDone = { celebrate = null })
             SaveFx(saves, runCatching { SaveKind.valueOf(savedKind) }.getOrDefault(SaveKind.CHECK), savedToBalance)
             AddFan(
                 fan, (bars.calculateBottomPadding() - BUTTON_RISE).coerceAtLeast(0.dp), onDismiss = { fan = false },

@@ -138,6 +138,7 @@ fun HistoryScreen(
             EmptyState(
                 if (searching) "🔍" else "📭",
                 if (searching) tr("Nothing matches your search.", "Không có kết quả phù hợp.") else tr("No entries in this month.", "Tháng này chưa có ghi chép nào."),
+                yarn = !searching,
             )
         }
 
