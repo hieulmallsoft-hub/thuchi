@@ -53,6 +53,8 @@ import com.sothuchi.app.data.TxnType
 import com.sothuchi.app.data.Wallet
 import com.sothuchi.app.ui.LocalVi
 import com.sothuchi.app.ui.money
+import com.sothuchi.app.ui.mascot.CatMascot
+import com.sothuchi.app.ui.mascot.CatMood
 import com.sothuchi.app.ui.monthLabel
 import com.sothuchi.app.ui.theme.LocalDark
 import com.sothuchi.app.ui.theme.typeColor
@@ -85,13 +87,13 @@ fun Modifier.bleed(horizontal: Dp = 0.dp, vertical: Dp = 0.dp): Modifier = layou
     layout(width, height) { p.place(-h, -v) }
 }
 
-/** An emoji on a neutral circle: the emoji already carries the colour. */
+/** An emoji on a soft circle, tinted with [color] (a wallet's or category's) when given. */
 @Composable
-fun IconBubble(icon: String, size: Dp = 40.dp) {
-    Box(
-        Modifier.size(size).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center,
-    ) { Text(icon, fontSize = (size.value * 0.44f).sp) }
+fun IconBubble(icon: String, size: Dp = 40.dp, color: Long? = null) {
+    val bg = if (color == null) MaterialTheme.colorScheme.surfaceVariant else Color(color).copy(alpha = 0.16f)
+    Box(Modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
+        Text(icon, fontSize = (size.value * 0.46f).sp)
+    }
 }
 
 /** Large page title used at the top of each tab. On a narrow screen [trailing] moves under it instead of cutting it. */
@@ -201,7 +203,7 @@ fun TxnRow(t: Txn, categories: Map<Long, Category>, wallets: Map<Long, Wallet>, 
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onClick).padding(vertical = 10.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBubble(icon, 42.dp)
+        IconBubble(icon, 42.dp, if (t.type == TxnType.TRANSFER) null else cat?.color)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -229,9 +231,11 @@ fun AmountText(type: TxnType, amount: Long, style: androidx.compose.ui.text.Text
 }
 
 @Composable
-fun EmptyState(icon: String, text: String, modifier: Modifier = Modifier) {
+fun EmptyState(icon: String, text: String, modifier: Modifier = Modifier, cat: Boolean = true) {
     Column(modifier.fillMaxWidth().padding(vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        // Nothing here yet, so the cat naps; [icon] is used where a second sleeping cat would be too many.
+        if (cat) CatMascot(CatMood.SLEEP, Modifier.width(128.dp))
+        else Box(Modifier.size(72.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
             FloatingEmoji(icon, 32.sp)
         }
         Spacer(Modifier.height(14.dp))

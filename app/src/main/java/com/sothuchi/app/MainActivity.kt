@@ -1,12 +1,33 @@
 package com.sothuchi.app
 
 import com.sothuchi.app.ui.LocalHideAmounts
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.AnimatedContentScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.ui.layout.onSizeChanged
+import com.sothuchi.app.ui.components.AddFan
+import com.sothuchi.app.ui.components.PawSwipe
+import com.sothuchi.app.ui.components.SaveFx
+import com.sothuchi.app.ui.components.SaveKind
+import com.sothuchi.app.ui.motion.LocalReduceMotion
+import com.sothuchi.app.ui.motion.Motion
+import com.sothuchi.app.ui.motion.rememberReduceMotion
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.core.animateFloatAsState
 import com.sothuchi.app.ui.components.SavedBurst
+import androidx.compose.foundation.Image
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import android.content.Intent
 import android.os.Bundle
 import android.os.SystemClock
@@ -37,6 +58,7 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.compose.material.icons.Icons
@@ -83,6 +105,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.time.YearMonth
 
+/** How far the add button stands above the bottom bar; content scrolls under that strip. */
+private val BUTTON_RISE = 18.dp
+
+/** The cat's paw sweeps across the screen at most this often. */
+private const val PAW_EVERY_MS = 25_000L
+
 private object R_ {
     const val HOME = "home"
     const val HISTORY = "history"
@@ -94,6 +122,7 @@ private object R_ {
     const val WALLETS = "wallets"
     const val BUDGETS = "budgets"
     const val CATEGORIES = "categories"
+    const val ACCOUNT = "account"
     val TABS = setOf(HOME, HISTORY, STATS, SETTINGS)
 }
 
@@ -125,7 +154,9 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) handle(intent)
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
-            CompositionLocalProvider(LocalVi provides settings.vi, LocalHideAmounts provides settings.hideAmounts) {
+            CompositionLocalProvider(
+                LocalVi provides settings.vi, LocalHideAmounts provides settings.hideAmounts, LocalReduceMotion provides rememberReduceMotion(),
+            ) {
                 AppTheme(settings.theme) {
                     // Status and navigation bar icons follow the app's theme, not only the phone's.
                     val dark = LocalDark.current
@@ -218,6 +249,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    @OptIn(ExperimentalSharedTransitionApi::class)
     @Composable
     private fun App() {
         val nav = rememberNavController()
@@ -228,10 +260,40 @@ class MainActivity : FragmentActivity() {
         val entry by nav.currentBackStackEntryAsState()
         val route = entry?.destination?.route?.substringBefore('?')
         val add by openAdd.collectAsStateWithLifecycle()
+        val sync by vm.sync.state.collectAsStateWithLifecycle()
 
         var saves by rememberSaveable { mutableIntStateOf(0) }
+        // What to play for the last save, and where its coins should fly (the balance, when we came from Overview).
+        var savedKind by rememberSaveable { mutableStateOf(SaveKind.CHECK.name) }
+        var savedToBalance by rememberSaveable { mutableStateOf(false) }
+        // The add menu that fans out of the "+" button.
+        var fan by remember { mutableStateOf(false) }
+        BackHandler(enabled = fan) { fan = false }
+        // The paw sweep is a treat, not a habit: only when coming to Overview or Reports from another tab, and
+        // at most once every PAW_EVERY_MS.
+        var paws by rememberSaveable { mutableIntStateOf(0) }
+        var prevRoute by remember { mutableStateOf<String?>(null) }
+        var lastPaw by remember { mutableLongStateOf(0L) }
+        val calm = LocalReduceMotion.current
+        LaunchedEffect(route) {
+            fan = false
+            val from = prevRoute
+            prevRoute = route
+            if (!calm && from in R_.TABS && route in R_.TABS && from != route && (route == R_.HOME || route == R_.STATS)) {
+                val now = SystemClock.elapsedRealtime()
+                if (lastPaw == 0L || now - lastPaw > PAW_EVERY_MS) { lastPaw = now; paws++ }
+            }
+        }
         val msgDeleted = tr("Entry deleted", "Đã xóa ghi chép")
         val msgUndo = tr("Undo", "Hoàn tác")
+        // Deleting always offers Undo, from the edit screen and from a swipe in History.
+        val deleteWithUndo: (com.sothuchi.app.data.Txn) -> Unit = { t ->
+            vm.deleteTxn(t)
+            scope.launch {
+                snack.currentSnackbarData?.dismiss()
+                if (snack.showSnackbar(msgDeleted, msgUndo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.saveTxn(t)
+            }
+        }
 
         // The app theme can differ from the phone's, so set the status bar icons to match the page.
         val dark = LocalDark.current
@@ -248,55 +310,78 @@ class MainActivity : FragmentActivity() {
             },
             bottomBar = {
                 AnimatedVisibility(route in R_.TABS, enter = slideInVertically { it } + fadeIn(), exit = slideOutVertically { it } + fadeOut()) {
-                    BottomBar(nav, route) { nav.open(R_.ADD) }
+                    BottomBar(nav, route, fan) { fan = !fan }
                 }
             },
             containerColor = MaterialTheme.colorScheme.background,
         ) { bars ->
             // The tab screens stop above the bottom bar, so their last rows can be scrolled into view.
-            val tab = Modifier.statusBarsPadding().padding(bottom = bars.calculateBottomPadding())
+            val tab = Modifier.statusBarsPadding().padding(bottom = (bars.calculateBottomPadding() - BUTTON_RISE).coerceAtLeast(0.dp))
             val snapshot = data
             if (snapshot == null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 return@Scaffold
             }
+            SharedTransitionLayout {
+            // The balance card on Overview and the total on Wallets are one shape that moves between the two screens.
+            @Composable
+            fun AnimatedContentScope.sharedBalance(): Modifier = with(this@SharedTransitionLayout) {
+                Modifier.sharedBounds(rememberSharedContentState("balance"), this@sharedBalance, boundsTransform = { _, _ -> Motion.settle() })
+            }
             NavHost(
                 // No padding for the bottom bar: it floats, and lists scroll underneath it (each tab leaves room at its end).
                 nav, R_.HOME, Modifier.fillMaxSize(),
-                // Tabs cross-fade with a slight zoom; detail screens slide in from the right; a new entry rises from below.
+                // Tabs fade through (the old one fades, then the new one fades in with a slight zoom); detail screens
+                // slide in softly from the right while the old one drifts left; a new entry rises from the bottom like a
+                // sheet while the screen under it recedes. Going back runs the same moves in reverse, which is what
+                // the system's back gesture scrubs through.
                 enterTransition = {
                     when {
-                        isTab(targetState) && isTab(initialState) -> fadeIn(tween(260, delayMillis = 60)) + scaleIn(tween(260, delayMillis = 60), initialScale = 0.96f)
-                        target(targetState) == R_.ADD -> slideInVertically(tween(320, easing = FastOutSlowInEasing)) { it / 4 } + fadeIn(tween(220))
-                        else -> slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it / 3 } + fadeIn(tween(220))
+                        isTab(targetState) && isTab(initialState) ->
+                            fadeIn(tween(Motion.STANDARD - Motion.FADE_OUT, Motion.FADE_OUT, Motion.Decelerate)) +
+                                scaleIn(tween(Motion.STANDARD - Motion.FADE_OUT, Motion.FADE_OUT, Motion.Decelerate), initialScale = 0.96f)
+                        target(targetState) == R_.ADD -> slideInVertically(Motion.standard(Motion.SHEET)) { it }
+                        else -> slideInHorizontally(Motion.standard()) { it / 4 } + fadeIn(Motion.standard(Motion.STANDARD - 60))
                     }
                 },
                 exitTransition = {
-                    if (isTab(targetState) && isTab(initialState)) fadeOut(tween(120))
-                    else fadeOut(tween(200)) + scaleOut(tween(300), targetScale = 0.97f)
+                    when {
+                        isTab(targetState) && isTab(initialState) -> fadeOut(tween(Motion.FADE_OUT, easing = Motion.Accelerate))
+                        target(targetState) == R_.ADD -> fadeOut(Motion.leave(Motion.SHEET), targetAlpha = 0.5f) + scaleOut(Motion.leave(Motion.SHEET), targetScale = 0.95f)
+                        else -> slideOutHorizontally(Motion.leave()) { -it / 6 } + fadeOut(Motion.leave(), targetAlpha = 0.4f)
+                    }
                 },
-                popEnterTransition = { fadeIn(tween(250)) + scaleIn(tween(300), initialScale = 0.97f) },
+                popEnterTransition = {
+                    when {
+                        isTab(targetState) && isTab(initialState) ->
+                            fadeIn(tween(Motion.STANDARD - Motion.FADE_OUT, Motion.FADE_OUT, Motion.Decelerate)) +
+                                scaleIn(tween(Motion.STANDARD - Motion.FADE_OUT, Motion.FADE_OUT, Motion.Decelerate), initialScale = 0.96f)
+                        target(initialState) == R_.ADD -> fadeIn(Motion.standard(Motion.SHEET)) + scaleIn(Motion.standard(Motion.SHEET), initialScale = 0.95f)
+                        else -> slideInHorizontally(Motion.standard()) { -it / 6 } + fadeIn(Motion.standard())
+                    }
+                },
                 popExitTransition = {
                     when {
-                        target(initialState) == R_.ADD -> slideOutVertically(tween(260)) { it / 4 } + fadeOut(tween(200))
-                        isTab(initialState) -> fadeOut(tween(150))
-                        else -> slideOutHorizontally(tween(260)) { it / 3 } + fadeOut(tween(200))
+                        isTab(targetState) && isTab(initialState) -> fadeOut(tween(Motion.FADE_OUT, easing = Motion.Accelerate))
+                        target(initialState) == R_.ADD -> slideOutVertically(Motion.leave(Motion.SHEET)) { it }
+                        else -> slideOutHorizontally(Motion.leave()) { it / 4 } + fadeOut(Motion.leave())
                     }
                 },
             ) {
                 composable(R_.HOME) { e ->
                     Box(tab) { HomeScreen(
-                        snapshot, settings.hideAmounts, onToggleHide = { vm.updateSettings { it.copy(hideAmounts = !it.hideAmounts) } },
+                        snapshot, vm.mascot, settings.hideAmounts, onToggleHide = { vm.updateSettings { it.copy(hideAmounts = !it.hideAmounts) } },
                         onOpenTxn = { nav.open("${R_.ADD}?id=${it.id}") },
                         onSeeHistory = { nav.tab(R_.HISTORY) }, onSeeStats = { nav.tab(R_.STATS) },
                         onWallets = { nav.open(R_.WALLETS) }, onBudgets = { nav.open(R_.BUDGETS) },
                         onCategories = { nav.open(R_.CATEGORIES) },
                         onNew = { nav.open("${R_.ADD}?type=$it") },
+                        balanceModifier = sharedBalance(),
                     ) }
                 }
                 composable(R_.HISTORY) {
                     Box(tab) {
-                        HistoryScreen(snapshot, onOpenTxn = { nav.open("${R_.ADD}?id=${it.id}") })
+                        HistoryScreen(snapshot, onOpenTxn = { nav.open("${R_.ADD}?id=${it.id}") }, onDelete = deleteWithUndo)
                     }
                 }
                 composable(
@@ -310,6 +395,7 @@ class MainActivity : FragmentActivity() {
                             initialCategory = e.arguments?.getLong("cat")?.takeIf { it >= 0 },
                             onBack = { nav.back(e) },
                             onOpenTxn = { nav.open("${R_.ADD}?id=${it.id}") },
+                            onDelete = deleteWithUndo,
                         )
                     }
                 }
@@ -321,12 +407,12 @@ class MainActivity : FragmentActivity() {
                 composable(R_.SETTINGS) {
                     Box(tab) {
                         SettingsScreen(
-                            settings, snack,
+                            settings, snack, sync,
                             SettingsActions(
                                 update = vm::updateSettings, backupJson = vm::backupJson, csv = vm::csv,
                                 restore = vm::restore, deleteAll = vm::deleteAll,
                                 openWallets = { nav.open(R_.WALLETS) }, openCategories = { nav.open(R_.CATEGORIES) },
-                                openBudgets = { nav.open(R_.BUDGETS) },
+                                openBudgets = { nav.open(R_.BUDGETS) }, openAccount = { nav.open(R_.ACCOUNT) },
                             ),
                         )
                     }
@@ -340,11 +426,21 @@ class MainActivity : FragmentActivity() {
                     AddTxnScreen(
                         snapshot, editing,
                         startType = runCatching { TxnType.valueOf(e.arguments?.getString("type")!!) }.getOrDefault(TxnType.EXPENSE),
-                        onSave = { if (e.onTop()) { vm.saveTxn(it); saves++; nav.popBackStack() } },
+                        onSave = {
+                            if (e.onTop()) {
+                                // New income and spending get their own reward; a correction just gets the check mark.
+                                savedKind = (if (editing != null) SaveKind.CHECK else when (it.type) {
+                                    TxnType.INCOME -> SaveKind.COIN
+                                    TxnType.EXPENSE -> SaveKind.RECEIPT
+                                    TxnType.TRANSFER -> SaveKind.CHECK
+                                }).name
+                                savedToBalance = nav.previousBackStackEntry?.destination?.route?.substringBefore('?') == R_.HOME
+                                vm.saveTxn(it); saves++; nav.popBackStack()
+                            }
+                        },
                         onDelete = { t ->
                             if (e.onTop()) {
-                                vm.deleteTxn(t); nav.popBackStack()
-                                scope.launch { if (snack.showSnackbar(msgDeleted, msgUndo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) vm.saveTxn(t) }
+                                nav.popBackStack(); deleteWithUndo(t)
                             }
                         },
                         onManageCategories = { nav.open("${R_.CATEGORIES}?type=$it") },
@@ -353,8 +449,12 @@ class MainActivity : FragmentActivity() {
                     )
                 }
                 composable(R_.WALLETS) { e ->
-                    WalletsScreen(snapshot, snack, vm::saveWallet, vm::removeWallet, onTransfer = { nav.open("${R_.ADD}?type=${TxnType.TRANSFER}") }, onBack = { nav.back(e) })
+                    WalletsScreen(
+                        snapshot, snack, vm::saveWallet, vm::removeWallet, onTransfer = { nav.open("${R_.ADD}?type=${TxnType.TRANSFER}") },
+                        onBack = { nav.back(e) }, heroModifier = sharedBalance(),
+                    )
                 }
+                composable(R_.ACCOUNT) { e -> AccountScreen(vm.cloud, sync, vm.sync::syncNow, { vm.sync.deleteAccount() }) { nav.back(e) } }
                 composable(R_.BUDGETS) { e -> BudgetsScreen(snapshot, vm::setBudget) { nav.back(e) } }
                 composable(
                     "${R_.CATEGORIES}?type={type}",
@@ -364,7 +464,14 @@ class MainActivity : FragmentActivity() {
                     CategoriesScreen(snapshot, snack, start, vm::saveCategory, vm::removeCategory) { nav.back(e) }
                 }
             }
-            SavedBurst(saves)
+            }
+            PawSwipe(paws)
+            SaveFx(saves, runCatching { SaveKind.valueOf(savedKind) }.getOrDefault(SaveKind.CHECK), savedToBalance)
+            AddFan(
+                fan, (bars.calculateBottomPadding() - BUTTON_RISE).coerceAtLeast(0.dp), onDismiss = { fan = false },
+                onPick = { type -> fan = false; nav.open("${R_.ADD}?type=${type.name}") },
+            )
+            sync.conflict?.let { ConflictDialog(it.phoneEntries, it.accountEntries, vm.sync::keepPhone, vm.sync::keepAccount, vm.sync::later) }
             // A tapped reminder asks for the new-entry screen. Here, not higher up: on a cold start the data is still
             // loading there and navigating before NavHost exists crashes.
             LaunchedEffect(add) { if (add) { openAdd.value = false; nav.open(R_.ADD) } }
@@ -372,62 +479,104 @@ class MainActivity : FragmentActivity() {
     }
 
     /**
-     * Flat bar: two tabs, the "+" in the middle (the app's main action), two tabs.
-     * The selected tab is in full ink, the rest grey.
+     * Rounded bar: two tabs, the "+" in the middle (the app's main action), two tabs. The pink pill under the
+     * selected tab is one shape that slides to the next tab with a little spring. The "+" turns into a cross
+     * while its menu is open.
      */
     @Composable
-    private fun BottomBar(nav: NavHostController, route: String?, onAdd: () -> Unit) {
-        data class Tab(val route: String, val icon: ImageVector, val label: String)
+    private fun BottomBar(nav: NavHostController, route: String?, fanOpen: Boolean, onFab: () -> Unit) {
+        data class Tab(val route: String, val icon: ImageVector, val label: String, val slot: Int)
         val tabs = listOf(
-            Tab(R_.HOME, Icons.Outlined.Home, tr("Overview", "Tổng quan")),
-            Tab(R_.HISTORY, Icons.AutoMirrored.Outlined.ReceiptLong, tr("History", "Lịch sử")),
-            Tab(R_.STATS, Icons.Outlined.PieChart, tr("Reports", "Thống kê")),
-            Tab(R_.SETTINGS, Icons.Outlined.Settings, tr("Settings", "Cài đặt")),
+            Tab(R_.HOME, Icons.Outlined.Home, tr("Overview", "Tổng quan"), 0),
+            Tab(R_.HISTORY, Icons.AutoMirrored.Outlined.ReceiptLong, tr("History", "Lịch sử"), 1),
+            Tab(R_.STATS, Icons.Outlined.PieChart, tr("Reports", "Thống kê"), 3),
+            Tab(R_.SETTINGS, Icons.Outlined.Settings, tr("Settings", "Cài đặt"), 4),
         )
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface)) {
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Row(
-                Modifier.fillMaxWidth().navigationBarsPadding().height(66.dp).padding(horizontal = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                @Composable
-                fun TabItem(t: Tab, m: Modifier) {
-                    val sel = route == t.route
-                    val color by animateColorAsState(
-                        if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, label = "tab",
-                    )
-                    Column(
-                        m.fillMaxHeight().clip(RoundedCornerShape(20.dp)).clickable { nav.tab(t.route) },
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
-                    ) {
-                        // The icon pops when its tab is picked.
-                        val pop by animateFloatAsState(if (sel) 1.08f else 1f, spring(dampingRatio = 0.35f, stiffness = Spring.StiffnessMediumLow), label = "pop")
-                        Box(Modifier.padding(vertical = 3.dp)) {
-                            Icon(t.icon, null, tint = color, modifier = Modifier.size(24.dp).graphicsLayer { scaleX = pop; scaleY = pop })
-                        }
-                        Spacer(Modifier.height(2.dp))
-                        Text(t.label, fontSize = 11.sp, color = color, fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Medium, maxLines = 1)
-                    }
-                }
-                TabItem(tabs[0], Modifier.weight(1f))
-                TabItem(tabs[1], Modifier.weight(1f))
-                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    // Spins a quarter turn when the bar appears, like it's ready to add.
-                    val spin = remember { Animatable(-90f) }
-                    LaunchedEffect(Unit) { spin.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessLow)) }
-                    Box(
-                        Modifier.size(50.dp).bounceClick(shape = CircleShape, onClick = onAdd)
-                            .background(MaterialTheme.colorScheme.primary),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Default.Add, tr("New entry", "Ghi chép mới"), tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(26.dp).graphicsLayer { rotationZ = spin.value },
+        Box(
+            Modifier.fillMaxWidth()
+                .padding(top = BUTTON_RISE)
+                .shadow(14.dp, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp), clip = false, spotColor = Color(0x40C07A6A), ambientColor = Color(0x30C07A6A))
+                .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)),
+        ) {
+            BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().height(74.dp).padding(horizontal = 8.dp)) {
+                val slotWidth = maxWidth / 5
+                // The pill remembers the last tab, so it stays put while the bar slides away on other screens.
+                val current = tabs.firstOrNull { it.route == route }?.slot
+                var slot by remember { mutableIntStateOf(current ?: 0) }
+                LaunchedEffect(current) { if (current != null) slot = current }
+                val pillAt by animateFloatAsState(slot.toFloat(), spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow), label = "pillAt")
+                Box(
+                    Modifier.offset { IntOffset((pillAt * slotWidth.toPx()).roundToInt(), 8.dp.roundToPx()) }
+                        .width(slotWidth).height(58.dp).padding(horizontal = 1.dp)
+                        .clip(RoundedCornerShape(20.dp)).background(MaterialTheme.colorScheme.primaryContainer),
+                )
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    @Composable
+                    fun TabItem(t: Tab, m: Modifier) {
+                        val sel = route == t.route
+                        val color by animateColorAsState(
+                            if (sel) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, Motion.micro(), label = "tab",
                         )
+                        Column(
+                            m.padding(horizontal = 1.dp).height(58.dp).clip(RoundedCornerShape(20.dp)).clickable { nav.tab(t.route) },
+                            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+                        ) {
+                            // The icon pops and lifts a little when its tab is picked, and settles back when it isn't.
+                            val pop by animateFloatAsState(if (sel) 1.12f else 1f, Motion.bouncy(), label = "pop")
+                            val lift by animateFloatAsState(if (sel) -2f else 0f, Motion.bouncy(), label = "lift")
+                            Icon(
+                                t.icon, null, tint = color,
+                                modifier = Modifier.size(24.dp).graphicsLayer { scaleX = pop; scaleY = pop; translationY = lift * density },
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                t.label, style = MaterialTheme.typography.labelSmall, color = color,
+                                fontSize = (11f / maxOf(1f, LocalDensity.current.fontScale / 1.1f)).sp, letterSpacing = 0.sp,
+                                fontWeight = if (sel) FontWeight.ExtraBold else FontWeight.SemiBold, maxLines = 1,
+                            )
+                        }
                     }
+                    TabItem(tabs[0], Modifier.weight(1f))
+                    TabItem(tabs[1], Modifier.weight(1f))
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        // Spins a quarter turn when the bar appears, like it's ready to add.
+                        val spin = remember { Animatable(-90f) }
+                        LaunchedEffect(Unit) { spin.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessLow)) }
+                        val turn by animateFloatAsState(if (fanOpen) 45f else 0f, Motion.bouncy(), label = "turn")
+                        val pat = remember { Animatable(0f) }
+                        val patScope = rememberCoroutineScope()
+                        Box(Modifier.offset(y = (-14).dp)) {
+                            Box(
+                                Modifier.size(62.dp).bounceClick(shape = CircleShape, onClick = {
+                                    // Runs alongside opening the menu; it never delays it.
+                                    patScope.launch {
+                                        pat.animateTo(1f, tween(Motion.QUICK - 10))
+                                        pat.animateTo(0f, Motion.bouncy())
+                                    }
+                                    onFab()
+                                })
+                                    .background(MaterialTheme.colorScheme.surface).padding(4.dp)
+                                    .clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Default.Add, tr("New entry", "Ghi chép mới"), tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier.size(32.dp).graphicsLayer { rotationZ = spin.value + turn },
+                                )
+                            }
+                            Image(
+                                painterResource(R.drawable.paw_button), null,
+                                Modifier.align(Alignment.TopEnd).offset(x = 9.dp, y = (-8).dp).size(28.dp).graphicsLayer {
+                                    rotationZ = 22f - 30f * pat.value
+                                    scaleX = 1f + 0.3f * pat.value
+                                    scaleY = 1f + 0.3f * pat.value
+                                },
+                            )
+                        }
+                    }
+                    TabItem(tabs[2], Modifier.weight(1f))
+                    TabItem(tabs[3], Modifier.weight(1f))
                 }
-                TabItem(tabs[2], Modifier.weight(1f))
-                TabItem(tabs[3], Modifier.weight(1f))
             }
         }
     }

@@ -12,22 +12,28 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sothuchi.app.R
 import com.sothuchi.app.data.ThemePref
 import com.sothuchi.app.data.TxnType
 
 /*
- * Quiet, editorial look: warm off-white paper, near-black ink for text and buttons, flat cards with a hairline edge.
- * Colour is kept for meaning only: green is money coming in, a muted red is a warning or spending chart.
+ * Warm and cute: cream paper, cocoa text, coral buttons and soft pink cards, with a cat keeping company.
+ * Green is money coming in, a brick red is a warning or spending chart.
  */
-val Ink = Color(0xFF17181C)
-val Green = Color(0xFF15875F)
-val Red = Color(0xFFC25341)
-val Violet = Color(0xFF64748B) // money moved between wallets
-val Amber = Color(0xFFB7791F)
+val Ink = Color(0xFF4E2E27)
+val Green = Color(0xFF2E8A58)
+val Red = Color(0xFFC8493F)
+val Violet = Color(0xFF9A78B8) // money moved between wallets
+val Amber = Color(0xFFCF8A2E)
+val Coral = Color(0xFFE66F5E)
 
 /** A user-chosen category colour, toned down so charts and bars sit quietly on the page. */
 fun calm(c: Long): Color = lerp(Color(c), Color(0xFF8B8D93), 0.35f)
@@ -42,32 +48,40 @@ fun typeColor(t: TxnType): Color = when (t) {
 val LocalDark = staticCompositionLocalOf { false }
 
 private val Light = lightColorScheme(
-    primary = Ink, onPrimary = Color.White, primaryContainer = Color(0xFFEDECE8), onPrimaryContainer = Ink,
-    secondary = Ink, secondaryContainer = Color(0xFFEDECE8), onSecondaryContainer = Ink,
+    primary = Coral, onPrimary = Color.White, primaryContainer = Color(0xFFFDE3DC), onPrimaryContainer = Ink,
+    secondary = Coral, secondaryContainer = Color(0xFFFDE3DC), onSecondaryContainer = Ink,
     tertiary = Green, onTertiary = Color.White,
-    background = Color(0xFFF7F7F4), onBackground = Ink, surface = Color.White, onSurface = Ink,
-    surfaceVariant = Color(0xFFF0EFEB), onSurfaceVariant = Color(0xFF75767D),
-    surfaceContainer = Color.White, surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFEDECE8),
-    surfaceContainerLow = Color.White, surfaceContainerLowest = Color.White,
-    outline = Color(0xFFC9C8C3), outlineVariant = Color(0xFFE8E7E2), error = Color(0xFFC0392B),
+    background = Color(0xFFFFF5EE), onBackground = Ink, surface = Color(0xFFFFFCFA), onSurface = Ink,
+    surfaceVariant = Color(0xFFFBECE4), onSurfaceVariant = Color(0xFF8F6E65),
+    surfaceContainer = Color(0xFFFFFCFA), surfaceContainerHigh = Color(0xFFFFFCFA), surfaceContainerHighest = Color(0xFFFBE4DA),
+    surfaceContainerLow = Color(0xFFFFFCFA), surfaceContainerLowest = Color.White,
+    outline = Color(0xFFD9BFB4), outlineVariant = Color(0xFFF5E2D9), error = Color(0xFFC53D33),
 )
 
-private val PaperDark = Color(0xFFF1F1EE)
+private val Cocoa = Color(0xFFF8E9E2)
 
 private val Dark = darkColorScheme(
-    primary = PaperDark, onPrimary = Ink, primaryContainer = Color(0xFF2A2C31), onPrimaryContainer = PaperDark,
-    secondary = PaperDark, secondaryContainer = Color(0xFF2A2C31), onSecondaryContainer = PaperDark,
-    tertiary = Color(0xFF4CC79B), onTertiary = Ink,
-    background = Color(0xFF0E0F11), onBackground = PaperDark, surface = Color(0xFF17181B), onSurface = PaperDark,
-    surfaceVariant = Color(0xFF222428), onSurfaceVariant = Color(0xFF94969D),
-    surfaceContainer = Color(0xFF17181B), surfaceContainerHigh = Color(0xFF1D1F23), surfaceContainerHighest = Color(0xFF2A2C31),
-    surfaceContainerLow = Color(0xFF17181B), surfaceContainerLowest = Color(0xFF121316),
-    outline = Color(0xFF44474E), outlineVariant = Color(0xFF27292E), error = Color(0xFFF07C6C),
+    primary = Color(0xFFF59A8C), onPrimary = Color(0xFF3A1A14), primaryContainer = Color(0xFF4A302A), onPrimaryContainer = Cocoa,
+    secondary = Color(0xFFF59A8C), secondaryContainer = Color(0xFF4A302A), onSecondaryContainer = Cocoa,
+    tertiary = Color(0xFF6FD09E), onTertiary = Color(0xFF12301F),
+    background = Color(0xFF1B1311), onBackground = Cocoa, surface = Color(0xFF281D1A), onSurface = Cocoa,
+    surfaceVariant = Color(0xFF362824), onSurfaceVariant = Color(0xFFBE9F95),
+    surfaceContainer = Color(0xFF281D1A), surfaceContainerHigh = Color(0xFF30231F), surfaceContainerHighest = Color(0xFF45332E),
+    surfaceContainerLow = Color(0xFF281D1A), surfaceContainerLowest = Color(0xFF171010),
+    outline = Color(0xFF6B524B), outlineVariant = Color(0xFF3C2D29), error = Color(0xFFFF8A7A),
+)
+
+/** Nunito (SIL Open Font License, see assets/nunito_license.txt): rounded, with full Vietnamese. */
+@OptIn(ExperimentalTextApi::class)
+val Rounded = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold, FontWeight.ExtraBold).map {
+        Font(R.font.nunito, it, variationSettings = FontVariation.Settings(FontVariation.weight(it.weight)))
+    },
 )
 
 private val Type = Typography().let { t ->
     // Keep letter spacing in sp: text field labels animate between two styles, and mixing em with sp crashes.
-    fun TextStyle.tight(ls: Double = -0.02) = copy(letterSpacing = (fontSize.value * ls).sp)
+    fun TextStyle.tight(ls: Double = -0.01) = copy(letterSpacing = (fontSize.value * ls).sp, fontFamily = Rounded)
     t.copy(
         displaySmall = t.displaySmall.copy(fontWeight = FontWeight.Bold).tight(-0.035),
         headlineLarge = t.headlineLarge.copy(fontWeight = FontWeight.Bold).tight(-0.03),
@@ -75,16 +89,18 @@ private val Type = Typography().let { t ->
         headlineSmall = t.headlineSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 26.sp).tight(-0.025),
         titleLarge = t.titleLarge.copy(fontWeight = FontWeight.SemiBold).tight(),
         titleMedium = t.titleMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp).tight(-0.01),
-        titleSmall = t.titleSmall.copy(fontWeight = FontWeight.Medium).tight(-0.005),
+        titleSmall = t.titleSmall.copy(fontWeight = FontWeight.SemiBold).tight(-0.005),
         bodyLarge = t.bodyLarge.tight(-0.005),
         bodyMedium = t.bodyMedium.tight(0.0),
-        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.Medium).tight(0.0),
+        bodySmall = t.bodySmall.tight(0.0),
+        labelLarge = t.labelLarge.copy(fontWeight = FontWeight.SemiBold).tight(0.0),
+        labelMedium = t.labelMedium.copy(fontWeight = FontWeight.SemiBold).tight(0.0),
         labelSmall = t.labelSmall.tight(0.02),
     )
 }
 
 /** The big balance number on the overview. */
-val MoneyDisplay = TextStyle(fontSize = 44.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-2).sp, lineHeight = 52.sp)
+val MoneyDisplay = TextStyle(fontFamily = Rounded, fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, lineHeight = 52.sp)
 
 @Composable
 fun AppTheme(pref: ThemePref, content: @Composable () -> Unit) {
@@ -98,8 +114,8 @@ fun AppTheme(pref: ThemePref, content: @Composable () -> Unit) {
             colorScheme = if (dark) Dark else Light,
             typography = Type,
             shapes = Shapes(
-                extraSmall = RoundedCornerShape(8.dp), small = RoundedCornerShape(12.dp), medium = RoundedCornerShape(16.dp),
-                large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(28.dp),
+                extraSmall = RoundedCornerShape(10.dp), small = RoundedCornerShape(14.dp), medium = RoundedCornerShape(20.dp),
+                large = RoundedCornerShape(24.dp), extraLarge = RoundedCornerShape(28.dp),
             ),
             content = content,
         )

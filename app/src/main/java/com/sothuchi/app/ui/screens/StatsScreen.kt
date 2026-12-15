@@ -5,6 +5,8 @@ import com.sothuchi.app.ui.LocalHideAmounts
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Animatable
+import com.sothuchi.app.ui.motion.Motion
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,6 +66,17 @@ fun StatsScreen(data: Snapshot, onCategory: (categoryId: Long?, month: YearMonth
         PillToggle(listOf(TxnType.EXPENSE to tr("Spending", "Chi tiêu"), TxnType.INCOME to tr("Income", "Thu nhập")), type, { type = it })
         Spacer(Modifier.height(16.dp))
 
+        // Going to another month slides the figures in from the side the month lies on (the charts redraw themselves).
+        val slide = remember { Animatable(0f) }
+        var shownMonth by remember { mutableStateOf(ym) }
+        LaunchedEffect(ym) {
+            if (ym == shownMonth) return@LaunchedEffect
+            val dir = if (ym > shownMonth) 1f else -1f
+            shownMonth = ym
+            slide.snapTo(dir)
+            slide.animateTo(0f, Motion.settle())
+        }
+        Column(Modifier.graphicsLayer { translationX = slide.value * 28.dp.toPx(); alpha = 1f - 0.7f * kotlin.math.abs(slide.value) }) {
         HeroCard(Modifier.appear(0)) {
             Text(tr("Net this month", "Chênh lệch tháng"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AnimatedAmount(
@@ -118,7 +131,7 @@ fun StatsScreen(data: Snapshot, onCategory: (categoryId: Long?, month: YearMonth
                         Modifier.appear(i, distance = 18f).fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable { onCategory(s.category?.id, ym) }.padding(vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconBubble(s.category?.icon ?: "❔", 36.dp)
+                        IconBubble(s.category?.icon ?: "❔", 36.dp, s.category?.color)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Row {
@@ -161,6 +174,7 @@ fun StatsScreen(data: Snapshot, onCategory: (categoryId: Long?, month: YearMonth
                 Box(Modifier.size(10.dp).clip(CircleShape).background(Red)); Text("  " + tr("Spending", "Chi"), style = MaterialTheme.typography.labelSmall)
             }
         }
+        }
     }
 }
 
@@ -174,7 +188,7 @@ private fun MonthlyBars(values: List<Pair<Long, Long>>, labels: List<String>) {
     Text(if (LocalHideAmounts.current) MASKED else formatCompact(values.maxOfOrNull { maxOf(it.first, it.second) } ?: 0, vi), fontSize = 11.sp, color = labelColor)
     // Bars grow from the baseline, one month after the other.
     val grow = remember { Animatable(0f) }
-    LaunchedEffect(values) { grow.snapTo(0f); grow.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
+    LaunchedEffect(values) { grow.snapTo(0f); grow.animateTo(1f, tween(Motion.CELEBRATION, easing = FastOutSlowInEasing)) }
     Canvas(Modifier.fillMaxWidth().height(130.dp)) {
         val slot = size.width / values.size
         val bw = slot * 0.26f

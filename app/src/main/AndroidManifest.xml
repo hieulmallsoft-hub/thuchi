@@ -4,11 +4,12 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
-    <!-- Money data stays on the phone: no internet permission, and no cloud auto-backup
-         (users back up to a file they choose). -->
+    <!-- Money data stays on the phone unless the person signs in (then it is also saved to their account;
+         the Firebase libraries add the internet permission). No cloud auto-backup. -->
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher"

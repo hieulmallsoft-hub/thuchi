@@ -3,6 +3,8 @@ package com.sothuchi.app.ui.components
 import com.sothuchi.app.ui.MASKED
 import com.sothuchi.app.ui.LocalHideAmounts
 import com.sothuchi.app.ui.theme.Green
+import com.sothuchi.app.ui.motion.LocalReduceMotion
+import com.sothuchi.app.ui.motion.Motion
 import androidx.compose.ui.Alignment
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.Icon
@@ -54,15 +56,20 @@ fun Modifier.bounceClick(enabled: Boolean = true, pressedScale: Float = 0.92f, s
         .clickable(source, LocalIndication.current, enabled = enabled, onClick = onClick)
 }
 
-/** Fades and slides content up when it first appears; [index] staggers a list so items arrive one by one. */
+/**
+ * Fades and slides content up when it first appears; [index] staggers a list so items arrive one by one.
+ * Only plays once per appearance of the item and never makes the item wait with its content hidden for long.
+ */
 @Composable
 fun Modifier.appear(index: Int = 0, distance: Float = 36f): Modifier {
-    val alpha = remember { Animatable(0f) }
-    val shift = remember { Animatable(1f) }
+    val calm = LocalReduceMotion.current
+    val alpha = remember { Animatable(if (calm) 1f else 0f) }
+    val shift = remember { Animatable(if (calm) 0f else 1f) }
     LaunchedEffect(Unit) {
-        delay(index.coerceAtMost(10) * 55L)
-        launch { alpha.animateTo(1f, tween(350)) }
-        shift.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow))
+        if (calm) return@LaunchedEffect
+        delay(Motion.staggerDelay(index).toLong())
+        launch { alpha.animateTo(1f, Motion.standard(Motion.STANDARD)) }
+        shift.animateTo(0f, Motion.settle())
     }
     return graphicsLayer {
         this.alpha = alpha.value
@@ -70,8 +77,17 @@ fun Modifier.appear(index: Int = 0, distance: Float = 36f): Modifier {
     }
 }
 
+/** What each counting number last showed, so coming back to a screen counts from there instead of from zero. */
+private object LastShown {
+    private val values = HashMap<String, Long>()
+    fun get(key: String): Long? = values[key]
+    fun put(key: String, value: Long) { values[key] = value }
+}
+
 /**
- * A number that counts from its previous value to the new one (from 0 the first time), formatted by [format].
+ * A number that counts from its previous value to the new one, formatted by [format]. The first time it is
+ * shown it counts up from what it last showed under [memoryKey] (from 0 when it never showed anything), so a
+ * balance that grew while you were on another screen visibly grows when you come back.
  * Uses Long arithmetic so big amounts stay exact.
  */
 @Composable
@@ -84,16 +100,21 @@ fun AnimatedAmount(
     fontWeight: FontWeight? = null,
     style: TextStyle = LocalTextStyle.current,
     hidden: Boolean = false,
-    durationMs: Int = 800,
+    durationMs: Int = Motion.COUNT,
+    memoryKey: String? = null,
 ) {
-    var shown by remember { mutableLongStateOf(0L) }
+    var shown by remember { mutableLongStateOf(memoryKey?.let(LastShown::get) ?: 0L) }
     LaunchedEffect(value) {
         val start = shown
-        val p = Animatable(0f)
-        p.animateTo(1f, tween(durationMs, easing = FastOutSlowInEasing)) {
-            shown = start + ((value - start) * this.value.toDouble()).roundToLong()
+        if (start != value) {
+            val p = Animatable(0f)
+            p.animateTo(1f, tween(durationMs, easing = FastOutSlowInEasing)) {
+                shown = start + ((value - start) * this.value.toDouble()).roundToLong()
+                if (memoryKey != null) LastShown.put(memoryKey, shown)
+            }
         }
         shown = value
+        if (memoryKey != null) LastShown.put(memoryKey, value)
     }
     Text(
         if (hidden || LocalHideAmounts.current) MASKED else format(shown),

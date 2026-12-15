@@ -6,6 +6,15 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.res.painterResource
+import androidx.compose.material.icons.outlined.AccountBalanceWallet
+import androidx.compose.material.icons.outlined.GridView
+import com.sothuchi.app.R
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -14,6 +23,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -25,6 +40,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sothuchi.app.data.Snapshot
+import com.sothuchi.app.ui.motion.Motion
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.runtime.State
+import androidx.compose.runtime.MutableState
+import androidx.compose.animation.core.animateFloatAsState
 import com.sothuchi.app.data.Txn
 import com.sothuchi.app.data.TxnType
 import com.sothuchi.app.domain.balances
@@ -35,12 +58,15 @@ import com.sothuchi.app.domain.formatMoney
 import com.sothuchi.app.domain.percentChange
 import com.sothuchi.app.domain.summary
 import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import com.sothuchi.app.ui.theme.*
 import com.sothuchi.app.ui.LocalVi
 import com.sothuchi.app.ui.components.*
+import com.sothuchi.app.ui.mascot.CatMascot
+import com.sothuchi.app.ui.mascot.CatMood
+import com.sothuchi.app.ui.mascot.MascotDirector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sothuchi.app.ui.money
 import com.sothuchi.app.ui.tr
 import java.time.LocalDate
@@ -57,6 +83,7 @@ private fun longDate(d: LocalDate, vi: Boolean): String =
 @Composable
 fun HomeScreen(
     data: Snapshot,
+    mascot: MascotDirector,
     hideAmounts: Boolean,
     onToggleHide: () -> Unit,
     onOpenTxn: (Txn) -> Unit,
@@ -66,6 +93,8 @@ fun HomeScreen(
     onBudgets: () -> Unit,
     onCategories: () -> Unit,
     onNew: (TxnType) -> Unit,
+    /** Marks the balance card so it can glide into the Wallets screen's total. */
+    balanceModifier: Modifier = Modifier,
 ) {
     val vi = LocalVi.current
     val ym = YearMonth.now()
@@ -76,69 +105,72 @@ fun HomeScreen(
     val wallets = data.wallets.associateBy { it.id }
     val fmt = { v: Long -> formatMoney(v, vi) }
 
+    // The cat glances toward a finger on the screen and looks ahead again when it lifts. The touch is only
+    // watched (never taken), so scrolling and tapping behave as before.
+    val look = remember { mutableStateOf(Offset.Zero) }
+    val catCentre = remember { mutableStateOf(Offset.Zero) }
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val reach = with(LocalDensity.current) { 220.dp.toPx() }
     LazyColumn(
-        Modifier.fillMaxSize(),
+        Modifier.fillMaxSize()
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .pointerInput(reach) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val finger = event.changes.firstOrNull { it.pressed }?.position
+                        val glance = if (finger == null) Offset.Zero else {
+                            val d = (origin + finger - catCentre.value) / reach
+                            val len = d.getDistance()
+                            val v = if (len > 1f) d / len else d
+                            // Steps of a tenth: no need to redraw for a finger's tiny wobble.
+                            Offset(Math.round(v.x * 10f) / 10f, Math.round(v.y * 10f) / 10f)
+                        }
+                        if (glance != look.value) look.value = glance
+                    }
+                }
+            },
         contentPadding = PaddingValues(bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Greeting, then the balance as the one big thing on the page.
+        // Greeting with the cats, then the balance as the one big thing on the page.
         item {
             Column(Modifier.padding(horizontal = 20.dp)) {
-                Row(Modifier.appear(0).padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        val hour = LocalTime.now().hour
-                        Text(
-                            when {
-                                hour < 11 -> tr("Good morning", "Chào buổi sáng")
-                                hour < 14 -> tr("Good afternoon", "Chào buổi trưa")
-                                hour < 18 -> tr("Good afternoon", "Chào buổi chiều")
-                                else -> tr("Good evening", "Chào buổi tối")
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Text(longDate(LocalDate.now(), vi), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    IconButton(onClick = onToggleHide, Modifier.size(42.dp).softCard(CircleShape)) {
-                        AnimatedContent(hideAmounts, transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) }, label = "eye") { h ->
-                            Icon(
-                                if (h) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                                tr("Show or hide amounts", "Ẩn hoặc hiện số tiền"), Modifier.size(20.dp),
-                            )
-                        }
-                    }
-                }
-                Column(Modifier.appear(1).fillMaxWidth().padding(top = 30.dp, bottom = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(tr("Total balance", "Tổng số dư"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    AnimatedAmount(total, fmt, style = MoneyDisplay, hidden = hideAmounts)
-                    // Same stretch of last month (1st to today's date), so mid-month isn't compared with a whole month.
-                    val today = LocalDate.now()
-                    val prevSoFar = data.txns.filter {
-                        it.type == TxnType.EXPENSE && YearMonth.from(it.date) == ym.minusMonths(1) && it.date.dayOfMonth <= today.dayOfMonth
-                    }.sumOf { it.amount }
-                    val change = percentChange(month.expense, prevSoFar)
-                    if (change != null && !hideAmounts) {
-                        Text(
-                            (if (change > 0) tr("Spending up ", "Chi tiêu tăng ") else tr("Spending down ", "Chi tiêu giảm ")) +
-                                "${kotlin.math.abs(change)}%" + tr(" vs last month", " so với cùng kỳ"),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                Row(Modifier.appear(2)) {
-                    QuickAction(Icons.Default.Remove, tr("Expense", "Chi tiền"), filled = true) { onNew(TxnType.EXPENSE) }
-                    QuickAction(Icons.Default.Add, tr("Income", "Thu tiền")) { onNew(TxnType.INCOME) }
-                    QuickAction(Icons.Default.SwapHoriz, tr("Transfer", "Chuyển ví")) { onNew(TxnType.TRANSFER) }
-                    QuickAction(Icons.Outlined.Category, tr("Categories", "Danh mục"), onClick = onCategories)
+                val today = LocalDate.now()
+                // Same stretch of last month (1st to today's date), so mid-month isn't compared with a whole month.
+                val prevSoFar = data.txns.filter {
+                    it.type == TxnType.EXPENSE && YearMonth.from(it.date) == ym.minusMonths(1) && it.date.dayOfMonth <= today.dayOfMonth
+                }.sumOf { it.amount }
+                CatHeader(mascot, total, percentChange(month.expense, prevSoFar), hideAmounts, fmt, onToggleHide, balanceModifier, look, catCentre)
+                Spacer(Modifier.height(14.dp))
+                Row(Modifier.appear(2).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    QuickAction(Icons.Outlined.AccountBalanceWallet, tr("Expense", "Chi tiêu"), Color(0xFFE66F5E)) { onNew(TxnType.EXPENSE) }
+                    QuickAction(Icons.Default.AddCircle, tr("Income", "Thu tiền"), Color(0xFF7FA568)) { onNew(TxnType.INCOME) }
+                    QuickAction(Icons.Default.SwapHoriz, tr("Transfer", "Chuyển ví"), Color(0xFFE09A3E)) { onNew(TxnType.TRANSFER) }
+                    QuickAction(Icons.Outlined.GridView, tr("Categories", "Danh mục"), Color(0xFF9A78B8), onClick = onCategories)
                 }
             }
         }
 
-        // This month, in and out
+        // This month, in and out. Side by side only while both amounts fit in full, else one under the other.
         item {
-            Row(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp).appear(3).fillMaxWidth().softCard().height(IntrinsicSize.Min)) {
-                FlowStat(tr("Income this month", "Thu tháng này"), month.income, Green, hideAmounts, Modifier.weight(1f))
-                VerticalDivider(Modifier.padding(vertical = 14.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                FlowStat(tr("Spent this month", "Chi tháng này"), month.expense, MaterialTheme.colorScheme.onSurface, hideAmounts, Modifier.weight(1f))
+            BoxWithConstraints(Modifier.padding(horizontal = 20.dp).appear(3).fillMaxWidth().softCard()) {
+                val income: @Composable (Modifier) -> Unit = {
+                    FlowStat(tr("Income this month", "Thu tháng này"), month.income, Icons.Default.ArrowUpward, Green, hideAmounts, it)
+                }
+                val spent: @Composable (Modifier) -> Unit = {
+                    FlowStat(tr("Spent this month", "Chi tháng này"), month.expense, Icons.Default.ArrowDownward, Red, hideAmounts, it)
+                }
+                val line = MaterialTheme.colorScheme.outlineVariant
+                if (maxWidth / LocalDensity.current.fontScale >= 320.dp) Row(Modifier.height(IntrinsicSize.Min)) {
+                    income(Modifier.weight(1f))
+                    VerticalDivider(Modifier.padding(vertical = 14.dp), color = line)
+                    spent(Modifier.weight(1f))
+                } else Column {
+                    income(Modifier.fillMaxWidth())
+                    HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = line)
+                    spent(Modifier.fillMaxWidth())
+                }
             }
         }
 
@@ -151,11 +183,11 @@ fun HomeScreen(
                         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onWallets).padding(vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconBubble(w.icon, 38.dp)
+                        IconBubble(w.icon, 38.dp, w.color)
                         Spacer(Modifier.width(14.dp))
                         Text(w.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
-                        AnimatedAmount(bal[w.id] ?: 0, fmt, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, hidden = hideAmounts)
+                        AnimatedAmount(bal[w.id] ?: 0, fmt, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, hidden = hideAmounts, memoryKey = "wallet${w.id}")
                     }
                 }
             }
@@ -181,7 +213,7 @@ fun HomeScreen(
             SectionCard(Modifier.padding(horizontal = 20.dp).appear(5)) {
                 SectionTitle(tr("Spending this month", "Chi tiêu tháng này"), tr("Details", "Chi tiết"), onSeeStats)
                 if (shares.isEmpty()) {
-                    EmptyState("🧾", tr("No spending recorded this month yet.", "Tháng này chưa có khoản chi nào."))
+                    EmptyState("🧾", tr("No spending recorded this month yet.", "Tháng này chưa có khoản chi nào."), cat = false)
                 } else Row(verticalAlignment = Alignment.CenterVertically) {
                     DonutChart(
                         shares.map { calm(it.category?.color ?: 0xFF868E96) to it.total.toFloat() },
@@ -189,7 +221,7 @@ fun HomeScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(tr("Spent", "Đã chi"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AnimatedAmount(month.expense, { formatCompact(it, vi) }, style = MaterialTheme.typography.titleMedium, hidden = hideAmounts)
+                            AnimatedAmount(month.expense, { formatCompact(it, vi) }, style = MaterialTheme.typography.titleMedium, hidden = hideAmounts, memoryKey = "donutSpent")
                         }
                     }
                     Spacer(Modifier.width(20.dp))
@@ -249,30 +281,138 @@ fun HomeScreen(
     }
 }
 
-/** One half of the "this month" card: a caption and its amount. */
+/**
+ * The top of the page: greeting, a cat waving from behind the balance card and another dozing on its edge.
+ * The cats are decoration only, and shrink on narrow screens to stay clear of the greeting.
+ */
 @Composable
-private fun FlowStat(label: String, amount: Long, color: Color, hidden: Boolean, modifier: Modifier = Modifier) {
+private fun CatHeader(
+    mascot: MascotDirector, total: Long, change: Int?, hidden: Boolean, fmt: (Long) -> String, onToggleHide: () -> Unit, balanceModifier: Modifier = Modifier,
+    look: State<Offset>, catCentre: MutableState<Offset>,
+) {
     val vi = LocalVi.current
-    Column(modifier.padding(16.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(4.dp))
-        AnimatedAmount(amount, { formatMoney(it, vi) }, style = MaterialTheme.typography.titleMedium, hidden = hidden, color = color)
+    // What the cat is reacting to, if anything; looked up again whenever something new happens.
+    val changes by mascot.changes.collectAsStateWithLifecycle()
+    val playing = remember(changes) { mascot.take() }
+    val dark = LocalDark.current
+    // Eased, so the eyes glide to where the finger is instead of snapping.
+    val lookX = animateFloatAsState(look.value.x, Motion.micro(), label = "lookX")
+    val lookY = animateFloatAsState(look.value.y, Motion.micro(), label = "lookY")
+    BoxWithConstraints(Modifier.fillMaxWidth().appear(0)) {
+        val wave = (maxWidth - 245.dp).coerceIn(84.dp, 128.dp)
+        var greetingHeight by remember { mutableStateOf(0.dp) }
+        val density = LocalDensity.current
+        val cardTop = maxOf(122.dp, 14.dp + greetingHeight + wave * 0.42f + 4.dp)
+
+        // Soft clouds behind the card.
+        val cloud = if (dark) Color(0x14FFB4A6) else Color(0xFFFFE4DC)
+        Canvas(Modifier.fillMaxWidth().height(cardTop + 40.dp).offset(y = 14.dp)) {
+            fun puff(x: Float, y: Float, r: Float) = drawCircle(cloud, r.dp.toPx(), Offset(x * size.width, y.dp.toPx()))
+            puff(0.06f, 112f, 30f); puff(0.16f, 122f, 36f)
+            puff(0.84f, 116f, 34f); puff(0.95f, 106f, 28f)
+        }
+
+        // Its lower body sits behind the card. The drawing has head room above the cat for jumps.
+        CatMascot(
+            playing?.mood ?: CatMood.IDLE,
+            Modifier.align(Alignment.TopEnd).padding(end = 34.dp).offset(y = cardTop - wave * 1.04f).width(wave * 1.14f)
+                .onGloballyPositioned { catCentre.value = it.positionInRoot() + Offset(it.size.width * 0.5f, it.size.height * 0.4f) },
+            gentle = playing?.gentle == true, startedAt = playing?.startedAt,
+            look = { Offset(lookX.value, lookY.value) },
+        )
+
+        Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.Top) {
+            Column(Modifier.weight(1f).padding(end = wave + 8.dp).onSizeChanged { greetingHeight = with(density) { it.height.toDp() } }) {
+                val hour = LocalTime.now().hour
+                Text(
+                    when {
+                        hour < 11 -> tr("Good morning", "Chào buổi sáng")
+                        hour < 14 -> tr("Good afternoon", "Chào buổi trưa")
+                        hour < 18 -> tr("Good afternoon", "Chào buổi chiều")
+                        else -> tr("Good evening", "Chào buổi tối")
+                    } + "! 👋",
+                    style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold,
+                )
+                Text(longDate(LocalDate.now(), vi), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            IconButton(onClick = onToggleHide, Modifier.size(42.dp).softCard(CircleShape)) {
+                AnimatedContent(hidden, transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) }, label = "eye") { h ->
+                    Icon(
+                        if (h) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                        tr("Show or hide amounts", "Ẩn hoặc hiện số tiền"), Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
+
+        // The balance card covers the waving cat's lower body.
+        Box(
+            Modifier.padding(top = cardTop).fillMaxWidth().then(balanceModifier).clip(RoundedCornerShape(30.dp))
+                .background(if (dark) Color(0xFF3A2723) else Color(0xFFFDE5DF)),
+        ) {
+            Image(
+                painterResource(R.drawable.paw), null,
+                Modifier.align(Alignment.CenterEnd).padding(end = 14.dp, top = 24.dp).size(34.dp).rotate(18f), alpha = 0.55f,
+            )
+            Column(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 16.dp, start = 12.dp, end = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(tr("Total balance", "Tổng số dư"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                AnimatedAmount(total, fmt, style = MoneyDisplay, fontSize = if (fmt(total).length > 14) 32.sp else 42.sp, hidden = hidden, memoryKey = "balance")
+                if (change != null && !hidden) {
+                    val up = change > 0
+                    val tone = if (up) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.tertiary
+                    Row(
+                        Modifier.clip(CircleShape).background(if (dark || up) tone.copy(alpha = 0.14f) else Color(0xFFE9F6EA)).padding(horizontal = 14.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(if (up) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward, null, Modifier.size(14.dp), tint = tone)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            (if (up) tr("Spending up ", "Chi tiêu tăng ") else tr("Spending down ", "Chi tiêu giảm ")) +
+                                "${kotlin.math.abs(change)}%" + tr(" vs last month", " so với cùng kỳ"),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            }
+        }
+
+        Image(
+            painterResource(R.drawable.cat_peek), null,
+            Modifier.padding(top = (cardTop - wave * 0.42f).coerceAtLeast(0.dp)).offset(x = (-8).dp).width(wave * 0.66f).aspectRatio(228f / 182f),
+        )
     }
 }
 
-/** A round button with its name underneath. Only the most used one is filled. */
+/** One half of the "this month" card: an arrow, a caption and its amount. */
 @Composable
-private fun RowScope.QuickAction(icon: ImageVector, label: String, filled: Boolean = false, onClick: () -> Unit) {
+private fun FlowStat(label: String, amount: Long, icon: ImageVector, color: Color, hidden: Boolean, modifier: Modifier = Modifier) {
+    val vi = LocalVi.current
+    Row(modifier.padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(30.dp).clip(CircleShape).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, Modifier.size(17.dp), tint = color)
+        }
+        Spacer(Modifier.width(8.dp))
+        Column {
+            Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AnimatedAmount(
+                amount, { formatMoney(it, vi) }, style = MaterialTheme.typography.titleMedium,
+                fontSize = if (formatMoney(amount, vi).length > 12) 13.sp else 15.sp, fontWeight = FontWeight.ExtraBold, hidden = hidden, color = color, memoryKey = "flow$label",
+            )
+        }
+    }
+}
+
+/** A tinted tile with an icon and its name. */
+@Composable
+private fun RowScope.QuickAction(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
+    val shape = MaterialTheme.shapes.medium
     Column(
-        Modifier.weight(1f).bounceClick(shape = MaterialTheme.shapes.medium, onClick = onClick).padding(vertical = 4.dp),
+        Modifier.weight(1f).fillMaxHeight().bounceClick(shape = shape, onClick = onClick)
+            .background(color.copy(alpha = if (LocalDark.current) 0.22f else 0.13f))
+            .heightIn(min = 82.dp).padding(horizontal = 2.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.size(56.dp).then(
-                if (filled) Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primary) else Modifier.softCard(CircleShape),
-            ),
-            contentAlignment = Alignment.Center,
-        ) { Icon(icon, null, Modifier.size(24.dp), tint = if (filled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) }
+        Icon(icon, null, Modifier.size(30.dp), tint = color)
         Spacer(Modifier.height(8.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
     }

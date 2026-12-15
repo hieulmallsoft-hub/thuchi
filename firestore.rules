@@ -1,0 +1,9 @@
+// Each person can read and write only their own data. Publish these in the Firebase console (see FIREBASE.md).
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}

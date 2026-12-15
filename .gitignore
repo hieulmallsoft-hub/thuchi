@@ -20,3 +20,8 @@ local.properties
 *.keystore
 keystore.properties
 .kotlin/
+# Each developer downloads their own from the Firebase console
+app/google-services.json
+# Local Firebase emulator logs
+*-debug.log
+.firebase/

@@ -2,6 +2,6 @@
     <style name="Theme.SoThuChi" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#FFF7F7F4</item>
+        <item name="android:windowBackground">#FFFFF5EE</item>
     </style>
 </resources>

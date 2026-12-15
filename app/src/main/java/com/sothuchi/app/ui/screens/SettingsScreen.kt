@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sothuchi.app.cloud.SyncState
 import com.sothuchi.app.data.LangPref
 import com.sothuchi.app.data.Settings
 import com.sothuchi.app.data.ThemePref
@@ -54,11 +55,12 @@ class SettingsActions(
     val openWallets: () -> Unit,
     val openCategories: () -> Unit,
     val openBudgets: () -> Unit,
+    val openAccount: () -> Unit,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(settings: Settings, snack: SnackbarHostState, actions: SettingsActions) {
+fun SettingsScreen(settings: Settings, snack: SnackbarHostState, sync: SyncState, actions: SettingsActions) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var langDialog by remember { mutableStateOf(false) }
@@ -133,6 +135,16 @@ fun SettingsScreen(settings: Settings, snack: SnackbarHostState, actions: Settin
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp)) {
         ScreenTitle(tr("Settings", "Cài đặt"))
 
+        Group(tr("Account", "Tài khoản")) {
+            val account = sync.account
+            Item(Icons.Outlined.AccountCircle, account?.email ?: tr("Sign in to sync", "Đăng nhập để đồng bộ"), onClick = actions.openAccount)
+            if (account != null) Text(
+                syncStatus(sync), style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(start = 54.dp, end = 16.dp, bottom = 10.dp),
+                color = if (sync.problem != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
         Group(tr("Money", "Quản lý tiền")) {
             Item(Icons.Outlined.AccountBalanceWallet, tr("Wallets", "Ví"), onClick = actions.openWallets)
             Item(Icons.Outlined.Category, tr("Categories", "Danh mục"), onClick = actions.openCategories)
@@ -198,7 +210,8 @@ fun SettingsScreen(settings: Settings, snack: SnackbarHostState, actions: Settin
         }
 
         Text(
-            tr("Your data stays on this phone. The app has no internet access and no account.", "Dữ liệu chỉ nằm trên điện thoại của bạn. App không dùng internet và không cần tài khoản."),
+            if (sync.account == null) tr("Your data stays on this phone unless you sign in.", "Dữ liệu chỉ nằm trên điện thoại của bạn, trừ khi bạn đăng nhập.")
+            else tr("Your data is also saved to your account. The PIN stays on this phone.", "Dữ liệu được lưu thêm vào tài khoản của bạn. Mã PIN chỉ nằm trên máy này."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 8.dp),
         )
         val version = remember { runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "" }
@@ -266,7 +279,12 @@ fun SettingsScreen(settings: Settings, snack: SnackbarHostState, actions: Settin
         AlertDialog(
             onDismissRequest = { confirmWipe = false },
             title = { Text(tr("Delete everything?", "Xóa toàn bộ?")) },
-            text = { Text(tr("All entries, wallets, categories and budgets will be deleted. This can't be undone.", "Mọi ghi chép, ví, danh mục và ngân sách sẽ bị xóa, không lấy lại được.")) },
+            text = {
+                Text(
+                    tr("All entries, wallets, categories and budgets will be deleted. This can't be undone.", "Mọi ghi chép, ví, danh mục và ngân sách sẽ bị xóa, không lấy lại được.") +
+                        if (sync.account != null) tr(" The copy in your account is cleared too.", " Bản lưu trong tài khoản cũng bị xóa theo.") else "",
+                )
+            },
             confirmButton = {
                 TextButton(onClick = { confirmWipe = false; scope.launch { actions.deleteAll(); snack.showSnackbar(msgWiped) } }) {
                     Text(tr("Delete", "Xóa"), color = MaterialTheme.colorScheme.error)
@@ -313,7 +331,7 @@ private fun Item(icon: ImageVector, title: String, value: String? = null, danger
         RowIcon(icon, danger)
         Spacer(Modifier.width(16.dp))
         Text(
-            title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f),
+            title, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f), maxLines = 2,
             color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
         )
         if (value != null) Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)

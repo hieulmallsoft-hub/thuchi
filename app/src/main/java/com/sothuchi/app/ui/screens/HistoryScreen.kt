@@ -1,10 +1,22 @@
 package com.sothuchi.app.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import com.sothuchi.app.ui.motion.Motion
+import com.sothuchi.app.ui.theme.Red
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -39,6 +51,8 @@ fun HistoryScreen(
     /** Set when this is a category's detail screen rather than the History tab. */
     onBack: (() -> Unit)? = null,
     onOpenTxn: (Txn) -> Unit,
+    /** Swiping a row away asks for this; the caller deletes it and offers Undo. Null turns swiping off. */
+    onDelete: ((Txn) -> Unit)? = null,
 ) {
     val vi = LocalVi.current
     var ym by rememberSaveable { mutableStateOf(initialMonth ?: YearMonth.now()) }
@@ -47,6 +61,9 @@ fun HistoryScreen(
     var walletId by rememberSaveable { mutableStateOf<Long?>(null) }
     var categoryId by rememberSaveable { mutableStateOf(initialCategory) }
     var walletMenu by remember { mutableStateOf(false) }
+    // The cards arrive one by one when the screen opens; ones scrolled to later just appear.
+    var intro by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { delay(Motion.STANDARD + Motion.staggerDelay(Motion.STAGGER_MAX_ITEMS).toLong()); intro = false }
 
     val cats = data.categories.associateBy { it.id }
     val wallets = data.wallets.associateBy { it.id }
@@ -125,8 +142,12 @@ fun HistoryScreen(
         }
 
         // One white card per day, with the day's net on the right.
-        items(byDay.entries.toList(), key = { "d${it.key}" }) { (day, items) ->
-            Column(Modifier.animateItem().fillMaxWidth().softCard(MaterialTheme.shapes.medium).padding(horizontal = 12.dp, vertical = 8.dp)) {
+        itemsIndexed(byDay.entries.toList(), key = { _, it -> "d${it.key}" }) { index, (day, items) ->
+            Column(
+                Modifier.animateItem().then(if (intro) Modifier.appear(index, distance = 24f) else Modifier)
+                    .fillMaxWidth().softCard(MaterialTheme.shapes.medium).animateContentSize(Motion.settle())
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
                 val net = items.sumOf { if (it.type == TxnType.INCOME) it.amount else if (it.type == TxnType.EXPENSE) -it.amount else 0 }
                 Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(dayLabel(day, vi), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -135,8 +156,44 @@ fun HistoryScreen(
                         color = if (net > 0) Green else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                items.forEach { t -> TxnRow(t, cats, wallets) { onOpenTxn(t) } }
+                items.forEach { t ->
+                    key(t.id) {
+                        if (onDelete == null) TxnRow(t, cats, wallets) { onOpenTxn(t) }
+                        else SwipeToDelete({ onDelete(t) }) { TxnRow(t, cats, wallets) { onOpenTxn(t) } }
+                    }
+                }
             }
         }
+    }
+}
+
+/**
+ * A row you can swipe left to delete. The red behind it deepens and its bin grows as you pull, and turns solid
+ * once letting go would delete. The row leaves the screen first, then [onDelete] runs (the caller offers Undo).
+ */
+@Composable
+private fun SwipeToDelete(onDelete: () -> Unit, content: @Composable () -> Unit) {
+    val state = rememberSwipeToDismissBoxState(positionalThreshold = { it * 0.4f })
+    LaunchedEffect(state.currentValue) {
+        if (state.currentValue == SwipeToDismissBoxValue.EndToStart) onDelete()
+    }
+    SwipeToDismissBox(
+        state, enableDismissFromStartToEnd = false,
+        backgroundContent = {
+            val pulling = state.dismissDirection == SwipeToDismissBoxValue.EndToStart
+            val armed = state.targetValue == SwipeToDismissBoxValue.EndToStart
+            val tint by animateColorAsState(if (armed) Red else Red.copy(alpha = 0.16f), Motion.micro(), label = "swipeTint")
+            // The bin swells while pulling and pops once armed.
+            val size by animateFloatAsState(if (armed) 1.25f else 0.85f, Motion.bouncy(), label = "swipeBin")
+            if (pulling) Box(Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(tint), contentAlignment = Alignment.CenterEnd) {
+                Icon(
+                    Icons.Outlined.Delete, tr("Delete", "Xóa"), Modifier.padding(end = 20.dp).graphicsLayer { scaleX = size; scaleY = size },
+                    tint = if (armed) Color.White else Red,
+                )
+            }
+        },
+    ) {
+        // Opaque, so the red only shows in the strip the row has moved away from.
+        Box(Modifier.background(MaterialTheme.colorScheme.surface)) { content() }
     }
 }

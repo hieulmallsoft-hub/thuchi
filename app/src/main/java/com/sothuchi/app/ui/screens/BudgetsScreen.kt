@@ -99,7 +99,7 @@ private fun BudgetRow(s: BudgetStatus, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().softCard(MaterialTheme.shapes.medium).clickable(onClick = onClick)) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconBubble(s.category.icon, 38.dp)
+                IconBubble(s.category.icon, 38.dp, s.category.color)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(s.category.name, fontWeight = FontWeight.Medium)

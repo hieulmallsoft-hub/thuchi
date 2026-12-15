@@ -68,7 +68,7 @@ fun CategoriesScreen(
                 itemsIndexed(list, key = { _, c -> c.id }) { i, c ->
                     Column(Modifier.appear(i, distance = 18f).animateItem().fillMaxWidth().softCard(MaterialTheme.shapes.medium).clickable { editing = c }) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            IconBubble(c.icon)
+                            IconBubble(c.icon, color = c.color)
                             Spacer(Modifier.width(12.dp))
                             Text(c.name, Modifier.weight(1f), fontWeight = FontWeight.Medium,
                                 color = if (c.archived) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)

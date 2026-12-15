@@ -20,6 +20,12 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.ui.graphics.graphicsLayer
 import com.sothuchi.app.ui.components.Shaker
 import com.sothuchi.app.ui.components.appear
+import com.sothuchi.app.ui.motion.Motion
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.scaleIn
+import androidx.compose.ui.draw.drawBehind
+import com.sothuchi.app.ui.theme.Green
 import com.sothuchi.app.ui.components.bounceClick
 import com.sothuchi.app.ui.components.shake
 import kotlinx.coroutines.launch
@@ -127,6 +133,9 @@ fun AddTxnScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var pickDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    // The Save button turns into a green check while the screen closes; it is a mark, not a wait.
+    var saved by remember { mutableStateOf(false) }
+    LaunchedEffect(saved) { if (saved) { kotlinx.coroutines.delay(1500); saved = false } }
     val shaker = remember { Shaker() }
     val scope = rememberCoroutineScope()
     val accent by animateColorAsState(typeColor(type), tween(350), label = "accent")
@@ -159,7 +168,9 @@ fun AddTxnScreen(
             type == TxnType.TRANSFER && (toWalletId == null || toWalletId == w) -> msgSame
             else -> null
         }
+        if (saved) return
         if (error != null || w == null) { scope.launch { shaker.shake() }; return }
+        saved = true
         val base = editing ?: Txn(type = type, amount = 0, walletId = w, date = date)
         onSave(
             base.copy(
@@ -260,16 +271,31 @@ fun AddTxnScreen(
                                 itemsIndexed(cats, key = { _, c -> c.id }) { i, c ->
                                     val sel = c.id == categoryId
                                     val bg by animateColorAsState(if (sel) MaterialTheme.colorScheme.surface else Color.Transparent, label = "catBg")
-                                    val iconScale by animateFloatAsState(if (sel) 1.08f else 1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), label = "catScale")
+                                    val iconScale by animateFloatAsState(if (sel) 1.12f else 1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium), label = "catScale")
+                                    val borderAlpha by animateFloatAsState(if (sel) 1f else 0f, Motion.micro(), label = "catBorder")
+                                    // A ring of the category's colour spreads from the icon when it is picked (not on first showing).
+                                    val ring = remember { Animatable(1f) }
+                                    val firstShow = remember { booleanArrayOf(true) }
+                                    LaunchedEffect(sel) {
+                                        if (sel && !firstShow[0]) { ring.snapTo(0f); ring.animateTo(1f, Motion.micro(Motion.MICRO_MAX + 60)) }
+                                        firstShow[0] = false
+                                    }
                                     Column(
                                         Modifier.appear(i, distance = 14f).width(78.dp).fillMaxHeight()
                                             .bounceClick(shape = MaterialTheme.shapes.medium) { categoryId = c.id; error = null }
                                             .background(bg)
-                                            .then(if (sel) Modifier.border(1.5.dp, Color(c.color), MaterialTheme.shapes.medium) else Modifier)
+                                            .border(1.5.dp, Color(c.color).copy(alpha = borderAlpha), MaterialTheme.shapes.medium)
                                             .padding(vertical = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
                                     ) {
-                                        Box(Modifier.graphicsLayer { scaleX = iconScale; scaleY = iconScale }) { IconBubble(c.icon, 44.dp) }
+                                        Box(
+                                            Modifier.drawBehind {
+                                                if (ring.value < 1f) drawCircle(
+                                                    Color(c.color).copy(alpha = (1f - ring.value) * 0.55f), 22.dp.toPx() + 16.dp.toPx() * ring.value,
+                                                    style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx()),
+                                                )
+                                            }.graphicsLayer { scaleX = iconScale; scaleY = iconScale },
+                                        ) { IconBubble(c.icon, 44.dp, c.color) }
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             c.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -349,10 +375,20 @@ fun AddTxnScreen(
                         Spacer(Modifier.height(10.dp))
                     }
                 }
+                val saveColor by animateColorAsState(if (saved) Green else MaterialTheme.colorScheme.primary, Motion.micro(), label = "saveColor")
                 Button(
                     onClick = ::save, modifier = Modifier.fillMaxWidth().height(if (compact) 46.dp else 54.dp),
                     shape = RoundedCornerShape(18.dp),
-                ) { Text(tr("Save", "Lưu"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold) }
+                    colors = ButtonDefaults.buttonColors(containerColor = saveColor, disabledContainerColor = saveColor),
+                ) {
+                    AnimatedContent(
+                        saved, label = "saveLabel",
+                        transitionSpec = { (scaleIn(Motion.bouncy(), initialScale = 0.5f) + fadeIn(Motion.micro())) togetherWith fadeOut(Motion.micro(Motion.QUICK)) },
+                    ) { done ->
+                        if (done) Icon(Icons.Default.Check, tr("Saved", "Đã lưu"), Modifier.size(26.dp))
+                        else Text(tr("Save", "Lưu"), fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
         if (landscape) Row(Modifier.padding(pad).fillMaxSize().imePadding()) {
@@ -424,7 +460,7 @@ private fun WalletPicker(label: String, wallets: List<Wallet>, selected: Long?, 
             Modifier.fillMaxWidth().clickable { open = true }.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (w != null) IconBubble(w.icon, 38.dp)
+            if (w != null) IconBubble(w.icon, 38.dp, w.color)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -1,9 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed icons are one colour, so the clasp is cut out of the wallet instead of painted on it. -->
+<!-- Themed icons are one colour. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FF000000"
-        android:pathData="M36,36l27,-8.5a4,4 0 0,1 5,2.6l1.9,5.9z" />
-    <path android:fillColor="#FF000000" android:fillType="evenOdd"
-        android:pathData="M37,39h34a8,8 0 0,1 8,8v22a8,8 0 0,1 -8,8h-34a8,8 0 0,1 -8,-8v-22a8,8 0 0,1 8,-8z M63,50a8,8 0 0,0 0,16h16v-16z M64,54.5a3.5,3.5 0 1,1 0,7a3.5,3.5 0 1,1 0,-7z" />
+    <group android:scaleX="0.33" android:scaleY="0.33" android:translateX="21.0" android:translateY="20.0">
+    <path android:pathData="M30,86C24,52 30,18 42,16C52,15 76,34 90,46" android:strokeColor="#FF000000" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M170,86C176,52 170,18 158,16C148,15 124,34 110,46" android:strokeColor="#FF000000" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M100,34C150,34 182,62 182,102C182,142 150,162 100,162C50,162 18,142 18,102C18,62 50,34 100,34Z" android:strokeColor="#FF000000" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M54,102Q67,84 80,102" android:strokeColor="#FF000000" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M120,102Q133,84 146,102" android:strokeColor="#FF000000" android:strokeWidth="9" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M84,118Q92,130 100,119Q108,130 116,118" android:strokeColor="#FF000000" android:strokeWidth="8" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M32,104L6,100" android:strokeColor="#FF000000" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M34,120L10,126" android:strokeColor="#FF000000" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M168,104L194,100" android:strokeColor="#FF000000" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M166,120L190,126" android:strokeColor="#FF000000" android:strokeWidth="6" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M58,160Q100,182 142,160" android:strokeColor="#FF000000" android:strokeWidth="10" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    <path android:pathData="M87,182a13,13 0 1,0 26,0a13,13 0 1,0 -26,0z" android:fillColor="#FF000000" />
+    </group>
 </vector>

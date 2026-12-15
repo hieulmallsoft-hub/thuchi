@@ -25,6 +25,8 @@ import com.sothuchi.app.ui.components.softCard
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.sothuchi.app.domain.formatMoney
+import com.sothuchi.app.ui.LocalVi
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -46,7 +48,10 @@ fun WalletsScreen(
     onRemove: suspend (Wallet) -> Boolean,
     onTransfer: () -> Unit,
     onBack: () -> Unit,
+    /** Marks the total card so it can glide in from the balance card on Overview. */
+    heroModifier: Modifier = Modifier,
 ) {
+    val vi = LocalVi.current
     val bal = balances(data.wallets, data.txns)
     val active = data.wallets.filter { !it.archived }
     val archived = data.wallets.filter { it.archived }
@@ -65,9 +70,9 @@ fun WalletsScreen(
     ) { pad ->
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(20.dp, 4.dp, 20.dp, 110.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
-                HeroCard {
+                HeroCard(heroModifier) {
                     Text(tr("Total", "Tổng cộng"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(money(active.sumOf { bal[it.id] ?: 0 }), style = MaterialTheme.typography.headlineMedium)
+                    AnimatedAmount(active.sumOf { bal[it.id] ?: 0 }, { formatMoney(it, vi) }, style = MaterialTheme.typography.headlineMedium, memoryKey = "walletsTotal")
                     if (active.size >= 2) {
                         Spacer(Modifier.height(12.dp))
                         Button(onClick = onTransfer) {
@@ -106,12 +111,16 @@ fun WalletsScreen(
 
 @Composable
 private fun WalletRow(w: Wallet, balance: Long, dim: Boolean = false, onClick: () -> Unit) {
+    val vi = LocalVi.current
     Column(Modifier.fillMaxWidth().softCard(MaterialTheme.shapes.medium).clickable(onClick = onClick)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconBubble(w.icon, 42.dp)
+            IconBubble(w.icon, 42.dp, w.color)
             Spacer(Modifier.width(12.dp))
             Text(w.name, Modifier.weight(1f), fontWeight = FontWeight.Medium, color = if (dim) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
-            Text(money(balance), fontWeight = FontWeight.SemiBold, color = if (balance < 0) MaterialTheme.colorScheme.error else Color.Unspecified)
+            AnimatedAmount(
+                balance, { formatMoney(it, vi) }, fontWeight = FontWeight.SemiBold,
+                color = if (balance < 0) MaterialTheme.colorScheme.error else Color.Unspecified, memoryKey = "wallet${w.id}",
+            )
         }
     }
 }
