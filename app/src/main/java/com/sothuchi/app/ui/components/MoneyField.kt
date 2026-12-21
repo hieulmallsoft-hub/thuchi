@@ -4,6 +4,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
@@ -14,23 +18,49 @@ import com.sothuchi.app.domain.AmountInput
 import com.sothuchi.app.domain.group
 import com.sothuchi.app.ui.LocalVi
 
-/** Text field for an amount in đồng: digits only, shown grouped (1.250.000) while typing. */
+/**
+ * Text field for an amount in the app's currency: digits shown grouped (1.250.000) while typing, and for currencies
+ * with decimals (dollars, euros) a decimal point and that many places. [value] and [onChange] are in the smallest unit.
+ */
 @Composable
 fun MoneyField(value: Long, onChange: (Long) -> Unit, label: String, modifier: Modifier = Modifier) {
     val vi = LocalVi.current
-    OutlinedTextField(
-        value = if (value <= 0) "" else value.toString(),
-        onValueChange = { s ->
-            val d = s.filter(Char::isDigit).trimStart('0').take(AmountInput.MAX_DIGITS)
-            onChange(d.toLongOrNull() ?: 0L)
-        },
-        label = { Text(label) },
-        suffix = { Text("₫") },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        visualTransformation = ThousandsTransformation(vi),
-        modifier = modifier,
-    )
+    val currency = com.sothuchi.app.ui.LocalCurrency.current
+    val decimals = com.sothuchi.app.domain.fractionDigits(currency)
+    val symbol = com.sothuchi.app.domain.currencySymbol(currency, vi)
+    if (decimals == 0) {
+        OutlinedTextField(
+            value = if (value <= 0) "" else value.toString(),
+            onValueChange = { s ->
+                val d = s.filter(Char::isDigit).trimStart('0').take(AmountInput.MAX_DIGITS)
+                onChange(d.toLongOrNull() ?: 0L)
+            },
+            label = { Text(label) },
+            suffix = { Text(symbol) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            visualTransformation = ThousandsTransformation(vi),
+            modifier = modifier,
+        )
+    } else {
+        // The text is kept as typed ("12." is allowed on the way to "12.5"); the amount follows it.
+        var text by remember { mutableStateOf(AmountInput.of(value, decimals).text) }
+        OutlinedTextField(
+            value = text,
+            onValueChange = { s ->
+                val clean = s.replace(',', '.').filter { it.isDigit() || it == '.' }
+                val whole = clean.substringBefore('.').trimStart('0').take(AmountInput.MAX_DIGITS)
+                val frac = if ('.' in clean) clean.substringAfter('.').filter(Char::isDigit).take(decimals) else null
+                text = whole + (frac?.let { ".$it" } ?: "")
+                onChange(AmountInput(whole, frac).minor(decimals))
+            },
+            label = { Text(label) },
+            suffix = { Text(symbol) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = modifier,
+        )
+    }
 }
 
 /** Shows "1250000" as "1.250.000" (or "1,250,000") and keeps the cursor in the right place. */

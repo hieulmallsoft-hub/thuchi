@@ -37,6 +37,10 @@ import com.sothuchi.app.ui.LocalVi
 import com.sothuchi.app.ui.fx.AchievementBadge
 import com.sothuchi.app.ui.fx.AchievementUnlock
 import com.sothuchi.app.ui.fx.CatPeek
+import com.sothuchi.app.ui.fx.CatRunner
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.testTag
+import com.sothuchi.app.ui.fx.ScratchReveal
 import com.sothuchi.app.ui.fx.CatYarn
 import com.sothuchi.app.ui.fx.FinancialTree
 import com.sothuchi.app.ui.fx.FloatingDecor
@@ -84,6 +88,33 @@ private fun Gallery() {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize()) { FloatingDecor(Modifier.fillMaxSize(), seed = 5, count = 14) }
         Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Title("00b Mèo che mắt khi nhập mật khẩu")
+            run {
+                var pw by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+                var covering by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                val cover = androidx.compose.animation.core.animateFloatAsState(
+                    if (covering) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 380f), label = "c",
+                )
+                com.sothuchi.app.ui.mascot.CatMascot(
+                    com.sothuchi.app.ui.mascot.CatMood.IDLE, Modifier.align(Alignment.CenterHorizontally).width(140.dp),
+                    adjust = { it.copy(cover = cover.value) },
+                )
+                androidx.compose.material3.OutlinedTextField(
+                    pw, { pw = it }, Modifier.fillMaxWidth().testTag("pw").onFocusChanged { covering = it.isFocused },
+                    label = { androidx.compose.material3.Text("Mật khẩu") },
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                )
+            }
+            Title("00a Mèo cào tường → màn login")
+            ScratchReveal(Modifier.fillMaxWidth()) {
+                Column(Modifier.fillMaxWidth().padding(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    androidx.compose.material3.OutlinedTextField("", {}, Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Email") })
+                    androidx.compose.material3.OutlinedTextField("", {}, Modifier.fillMaxWidth(), label = { androidx.compose.material3.Text("Mật khẩu") })
+                    androidx.compose.material3.Button({}, Modifier.fillMaxWidth()) { androidx.compose.material3.Text("Đăng nhập") }
+                }
+            }
+            Title("00 Cat Runner (đang tải)")
+            CatRunner(Modifier.align(Alignment.CenterHorizontally), width = 200.dp)
             Title("01 Cat Yarn")
             CatYarn()
             Title("02 Cat Peek (lên sau 3,5 giây)")

@@ -41,6 +41,8 @@ data class CatPose(
     /** Seconds of sleeping (drives the rising Z letters), or negative when awake. */
     val sleeping: Float = -1f,
     /** Where the eyes glance, each from -1 (left, up) to 1 (right, down). */
+    /** 0 paws down, 1 both paws over the eyes (while a password is typed). */
+    val cover: Float = 0f,
     val lookX: Float = 0f,
     val lookY: Float = 0f,
 )
@@ -116,6 +118,10 @@ fun catPose(mood: CatMood, t: Float, gentle: Boolean = false): CatPose {
             eyes = Eyes.WIDE, mouth = Mouth.WORRY, earDroop = 24f * e, headDrop = 5f * e,
             headTilt = wave(t, 0.9f) * 2.5f * e, tail = wave(t, 2f) * 4f,
             sweat = e, sweatSlide = (t * 0.8f) % 1f,
+        )
+        CatMood.LISTEN -> rest.copy(
+            eyes = Eyes.OPEN, mouth = Mouth.SMILE, headTilt = 10f + rest.headTilt,
+            earWiggle = sin(t * TAU * 1.3f) * 5f, tail = wave(t, 1.6f) * 6f,
         )
         CatMood.SLEEP -> CatPose(
             eyes = Eyes.CLOSED, breathe = wave(t, 4.5f) * 0.022f, headTilt = 9f, headDrop = 10f + wave(t, 4.5f) * 1.5f,

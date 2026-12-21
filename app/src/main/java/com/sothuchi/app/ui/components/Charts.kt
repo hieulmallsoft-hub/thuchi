@@ -80,6 +80,8 @@ fun DonutChart(
 @Composable
 fun DailyBars(values: LongArray, color: Color, modifier: Modifier = Modifier, highlight: Int = -1) {
     val vi = LocalVi.current
+    val cur = com.sothuchi.app.ui.LocalCurrency.current
+    val dec = com.sothuchi.app.domain.fractionDigits(cur)
     val haptic = LocalHapticFeedback.current
     val max = (values.maxOrNull() ?: 0L).coerceAtLeast(1L)
     val muted = MaterialTheme.colorScheme.surfaceVariant
@@ -95,8 +97,8 @@ fun DailyBars(values: LongArray, color: Color, modifier: Modifier = Modifier, hi
     Column(modifier) {
         AnimatedContent(picked, transitionSpec = { fadeIn(tween(120)) togetherWith fadeOut(tween(90)) }, label = "day") { i ->
             Text(
-                if (i in values.indices) (if (vi) "Ngày " else "Day ") + (i + 1) + ": " + money(values[i])
-                else if (LocalHideAmounts.current) MASKED else formatCompact(values.maxOrNull() ?: 0L, vi),
+                if (i in values.indices) com.sothuchi.app.l10n.L10n.pick("Day ", "Ngày ") + (i + 1) + ": " + money(values[i])
+                else if (LocalHideAmounts.current) MASKED else formatCompact(values.maxOrNull() ?: 0L, vi, dec),
                 fontSize = if (i >= 0) 13.sp else 11.sp, fontWeight = if (i >= 0) FontWeight.SemiBold else null,
                 color = if (i >= 0) MaterialTheme.colorScheme.onSurface else labelColor,
             )

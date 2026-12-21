@@ -88,6 +88,7 @@ internal fun DrawScope.drawCat(pose: CatPose) {
             collar(pose)
             // Raised paws go in front of the face.
             arm(pose.leftPaw, pose.wave)
+            if (pose.cover > 0.01f) coverEyes(pose)
             scale(-1f, 1f, Offset(120f, 0f)) { arm(pose.rightPaw, pose.wave) }
             if (pose.sweat > 0f) sweat(pose)
         }
@@ -119,6 +120,28 @@ private fun DrawScope.arm(raised: Float, wave: Float) {
         shape(Shape.arm, Cream)
         oval(27f, 109f, 10f, 11f, Pink)
         for ((x, y) in listOf(17f to 95f, 29f to 90f, 41f to 95f)) drawCircle(Pink, 4.8f, Offset(x, y))
+    }
+}
+
+/**
+ * Both arms reach up from the shoulders and the paws settle over the eyes. The head moves with [CatPose.headDrop]
+ * and [CatPose.headTilt], so the paws follow it.
+ */
+private fun DrawScope.coverEyes(pose: CatPose) {
+    val k = pose.cover.coerceIn(0f, 1f)
+    val e = k * k * (3 - 2 * k)
+    for (side in listOf(-1f, 1f)) {
+        val shoulder = Offset(120f + side * 40f, 196f)
+        val up = Offset(120f + side * 74f, 190f)
+        // The paw sits on the eye: the eye centre is 33 left or right of the middle, 96 down, in the head's own frame.
+        val eye = Offset(120f + side * 33f, 98f + pose.headDrop)
+        val paw = Offset(up.x + (eye.x - up.x) * e, up.y + (eye.y - up.y) * e)
+        val arm = Path().apply { moveTo(shoulder.x, shoulder.y); lineTo(paw.x, paw.y) }
+        drawPath(arm, Line, style = stroke(36f))
+        drawPath(arm, Cream, style = stroke(24f))
+        oval(paw.x, paw.y, 25f, 22f, Cream)
+        drawOval(Line, Offset(paw.x - 25f, paw.y - 22f), Size(50f, 44f), style = stroke(6f))
+        for (dx in listOf(-11f, 0f, 11f)) drawLine(Line, Offset(paw.x + dx, paw.y + 6f), Offset(paw.x + dx, paw.y + 16f), 3.5f, StrokeCap.Round)
     }
 }
 

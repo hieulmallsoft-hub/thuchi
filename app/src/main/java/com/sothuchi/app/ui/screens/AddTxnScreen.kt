@@ -74,6 +74,9 @@ import com.sothuchi.app.data.Txn
 import com.sothuchi.app.data.TxnType
 import com.sothuchi.app.data.Wallet
 import com.sothuchi.app.domain.AmountInput
+import com.sothuchi.app.domain.cur
+import com.sothuchi.app.domain.nativeBalances
+import com.sothuchi.app.ui.moneyIn
 import com.sothuchi.app.domain.balances
 import com.sothuchi.app.domain.group
 import com.sothuchi.app.ui.LocalVi
@@ -103,8 +106,16 @@ fun AddTxnScreen(
     onManageCategories: (TxnType) -> Unit,
     onAddCategory: (Category) -> Unit,
     onBack: () -> Unit,
+    /** A draft heard from the microphone: sum, category and note filled in, to be checked and saved. */
+    prefillAmount: Long = 0,
+    prefillCategory: Long? = null,
+    prefillNote: String = "",
+    rates: com.sothuchi.app.domain.RateTable? = null,
 ) {
     val vi = LocalVi.current
+    val mainCurrency = com.sothuchi.app.ui.LocalCurrency.current
+    /** The money of a wallet: the entry is typed in the currency of the wallet it belongs to. */
+    fun curOf(id: Long?) = data.wallets.firstOrNull { it.id == id }?.cur(mainCurrency) ?: mainCurrency
     // Short screens get a tighter layout; while typing a note the phone's keyboard takes over from the number pad.
     val compact = LocalConfiguration.current.screenHeightDp < 720
     val typing = WindowInsets.isImeVisible
@@ -120,16 +131,19 @@ fun AddTxnScreen(
         ?.walletId?.takeIf { id -> activeWallets.any { it.id == id && !it.archived } }
 
     var type by rememberSaveable { mutableStateOf(editing?.type ?: startType) }
-    var amount by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver<AmountInput, String>({ it.digits }, { AmountInput(it) })) {
-        mutableStateOf(AmountInput.of(editing?.amount ?: 0))
+    var amount by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.Saver<AmountInput, String>({ it.text }, { AmountInput.parse(it) })) {
+        mutableStateOf(AmountInput.of(editing?.amount ?: prefillAmount, com.sothuchi.app.domain.fractionDigits(curOf(editing?.walletId ?: lastWallet ?: activeWallets.firstOrNull()?.id))))
     }
-    var categoryId by rememberSaveable { mutableStateOf(editing?.categoryId) }
+    var categoryId by rememberSaveable { mutableStateOf(editing?.categoryId ?: prefillCategory) }
     var walletId by rememberSaveable { mutableStateOf(editing?.walletId ?: lastWallet ?: activeWallets.firstOrNull()?.id) }
     var toWalletId by rememberSaveable {
         mutableStateOf(editing?.toWalletId ?: activeWallets.firstOrNull { it.id != (editing?.walletId ?: lastWallet ?: activeWallets.firstOrNull()?.id) }?.id)
     }
+    val currency = curOf(walletId)
+    val decimals = com.sothuchi.app.domain.fractionDigits(currency)
+    val toCurrency = curOf(toWalletId)
     var date by rememberSaveable { mutableStateOf(editing?.date ?: LocalDate.now()) }
-    var note by rememberSaveable { mutableStateOf(editing?.note ?: "") }
+    var note by rememberSaveable { mutableStateOf(editing?.note ?: prefillNote) }
     var error by remember { mutableStateOf<String?>(null) }
     var pickDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -157,15 +171,17 @@ fun AddTxnScreen(
     val msgWallet = tr("Pick a wallet", "Chọn ví")
     val msgOneWallet = tr("Add a second wallet to transfer", "Cần có ít nhất 2 ví để chuyển tiền")
     val msgSame = tr("Pick two different wallets", "Chọn hai ví khác nhau")
+    val msgNoRates = tr("Exchange rates are needed: connect to the internet once", "Cần tỷ giá: hãy kết nối mạng một lần")
 
     fun save() {
         val w = walletId
         error = when {
-            amount.value <= 0 -> msgAmount
+            amount.minor(decimals) <= 0 -> msgAmount
             w == null -> msgWallet
             type != TxnType.TRANSFER && categoryId == null -> msgCategory
             type == TxnType.TRANSFER && activeWallets.size < 2 -> msgOneWallet
             type == TxnType.TRANSFER && (toWalletId == null || toWalletId == w) -> msgSame
+            type == TxnType.TRANSFER && currency != toCurrency && rates?.has(currency) != true || type == TxnType.TRANSFER && currency != toCurrency && rates?.has(toCurrency) != true -> msgNoRates
             else -> null
         }
         if (saved) return
@@ -174,8 +190,9 @@ fun AddTxnScreen(
         val base = editing ?: Txn(type = type, amount = 0, walletId = w, date = date)
         onSave(
             base.copy(
-                type = type, amount = amount.value, walletId = w,
+                type = type, amount = amount.minor(decimals), walletId = w,
                 toWalletId = if (type == TxnType.TRANSFER) toWalletId else null,
+                toAmount = if (type == TxnType.TRANSFER) com.sothuchi.app.domain.transferReceived(amount.minor(decimals), currency, toCurrency, rates) else null,
                 categoryId = if (type == TxnType.TRANSFER) null else categoryId,
                 note = note.trim(), date = date,
             ),
@@ -211,7 +228,7 @@ fun AddTxnScreen(
             AnimatedContent(
                 amount,
                 transitionSpec = {
-                    val up = targetState.digits.length >= initialState.digits.length
+                    val up = targetState.text.length >= initialState.text.length
                     (slideInVertically(spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow)) { h -> if (up) h / 2 else -h / 2 } + fadeIn(tween(160))) togetherWith
                         (slideOutVertically(tween(160)) { h -> if (up) -h / 2 else h / 2 } + fadeOut(tween(120)))
                 },
@@ -220,12 +237,12 @@ fun AddTxnScreen(
             ) { a ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.Bottom) {
                     Text(
-                        if (a.value == 0L) "0" else group(a.value, vi),
-                        style = MoneyDisplay, fontSize = if (a.digits.length > 10 || compact) 38.sp else 48.sp,
-                        color = if (a.value == 0L) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else accent, maxLines = 1,
+                        if (a.value == 0L && a.frac == null) "0" else com.sothuchi.app.domain.formatTyped(a, vi),
+                        style = MoneyDisplay, fontSize = if (a.digits.length + (a.frac?.length ?: 0) > 10 || compact) 38.sp else 48.sp,
+                        color = if (a.value == 0L && a.frac.isNullOrEmpty()) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else accent, maxLines = 1,
                     )
                     Text(
-                        " ₫", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Light,
+                        " " + com.sothuchi.app.domain.currencySymbol(currency, vi), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Light,
                         color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 6.dp),
                     )
                 }
@@ -236,7 +253,7 @@ fun AddTxnScreen(
                 AnimatedContent(type == TxnType.TRANSFER, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(120)) }, label = "section") { transfer ->
                     Column {
                         if (transfer) {
-                            val bal = balances(data.wallets, data.txns)
+                            val bal = nativeBalances(data)
                             Column(Modifier.fillMaxWidth().softCard(MaterialTheme.shapes.medium)) {
                                 WalletPicker(tr("From", "Từ ví"), activeWallets, walletId, bal) { if (it == toWalletId) toWalletId = walletId; walletId = it; error = null }
                                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -248,6 +265,26 @@ fun AddTxnScreen(
                                     ) { Icon(Icons.Default.SwapVert, tr("Swap", "Đổi chiều"), Modifier.size(18.dp)) }
                                 }
                                 WalletPicker(tr("To", "Đến ví"), activeWallets, toWalletId, bal) { if (it == walletId) walletId = toWalletId; toWalletId = it; error = null }
+                                // Between two currencies: what the other wallet will receive, at today's rate.
+                                val sent = amount.minor(decimals)
+                                val got = if (sent > 0) com.sothuchi.app.domain.transferReceived(sent, currency, toCurrency, rates) else null
+                                if (currency != toCurrency) {
+                                    val rate = rates?.between(currency, toCurrency)
+                                    // Written the readable way round: 1 USD = 26,000 VND, not 1 VND = 0.0000385 USD.
+                                    val nf = java.text.NumberFormat.getNumberInstance(com.sothuchi.app.l10n.L10n.locale)
+                                    fun shown(x: Double) = nf.apply { maximumFractionDigits = if (x >= 100) 0 else if (x >= 1) 2 else 4 }.format(x)
+                                    val line = rate?.let { if (it < 1) "1 $toCurrency = " + shown(1 / it) + " $currency" else "1 $currency = " + shown(it) + " $toCurrency" }
+                                    val arrives = got?.let { moneyIn(it, toCurrency) }
+                                    Text(
+                                        when {
+                                            rate == null -> tr("Exchange rates are not loaded yet", "Chưa có tỷ giá")
+                                            arrives != null -> tr("Arrives: $arrives", "Nhận được: $arrives") + "  (${line.orEmpty()})"
+                                            else -> line.orEmpty()
+                                        },
+                                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    )
+                                }
                             }
                         } else {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -321,7 +358,7 @@ fun AddTxnScreen(
                             }
                             Spacer(Modifier.height(12.dp))
                             Column(Modifier.fillMaxWidth().softCard(MaterialTheme.shapes.medium)) {
-                                WalletPicker(tr("Wallet", "Ví"), activeWallets, walletId, balances(data.wallets, data.txns)) { walletId = it }
+                                WalletPicker(tr("Wallet", "Ví"), activeWallets, walletId, nativeBalances(data)) { walletId = it }
                             }
                         }
                     }
@@ -371,7 +408,7 @@ fun AddTxnScreen(
                 }
                 AnimatedVisibility(!typing, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     Column {
-                        Keypad({ focus.clearFocus(); amount = amount.press(it); error = null }, keyHeight = if (compact) 42.dp else 54.dp)
+                        Keypad({ focus.clearFocus(); amount = amount.press(it, decimals); error = null }, keyHeight = if (compact) 42.dp else 54.dp, decimals = decimals > 0)
                         Spacer(Modifier.height(10.dp))
                     }
                 }
@@ -453,6 +490,7 @@ fun AddTxnScreen(
 /** A form row with the chosen wallet and its balance; tap to choose another. */
 @Composable
 private fun WalletPicker(label: String, wallets: List<Wallet>, selected: Long?, balances: Map<Long, Long>, onPick: (Long) -> Unit) {
+    val main = com.sothuchi.app.ui.LocalCurrency.current
     var open by remember { mutableStateOf(false) }
     val w = wallets.firstOrNull { it.id == selected }
     Box {
@@ -466,14 +504,14 @@ private fun WalletPicker(label: String, wallets: List<Wallet>, selected: Long?, 
                 Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(w?.name ?: tr("Choose", "Chọn"), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
             }
-            if (w != null) Text(money(balances[w.id] ?: 0), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (w != null) Text(moneyIn(balances[w.id] ?: 0, w.cur(main)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Icon(Icons.Default.UnfoldMore, null, Modifier.padding(start = 6.dp).size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.medium, containerColor = MaterialTheme.colorScheme.surface) {
             wallets.filter { !it.archived }.forEach { o ->
                 DropdownMenuItem(
                     text = { Text("${o.icon}  ${o.name}") },
-                    trailingIcon = { Text(money(balances[o.id] ?: 0), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    trailingIcon = { Text(moneyIn(balances[o.id] ?: 0, o.cur(main)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     onClick = { onPick(o.id); open = false },
                 )
             }

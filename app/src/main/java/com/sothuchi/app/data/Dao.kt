@@ -14,11 +14,14 @@ interface MoneyDao {
     @Query("SELECT * FROM categories ORDER BY type, sort, id") fun categories(): Flow<List<Category>>
     @Query("SELECT * FROM txns ORDER BY date DESC, createdAt DESC") fun txns(): Flow<List<Txn>>
     @Query("SELECT * FROM budgets") fun budgets(): Flow<List<Budget>>
+    @Query("SELECT * FROM gifts ORDER BY date DESC, createdAt DESC") fun gifts(): Flow<List<Gift>>
 
     @Upsert suspend fun upsertWallet(w: Wallet): Long
     @Upsert suspend fun upsertCategory(c: Category): Long
     @Upsert suspend fun upsertTxn(t: Txn): Long
     @Upsert suspend fun upsertBudget(b: Budget)
+    @Upsert suspend fun upsertGift(g: Gift): Long
+    @Query("DELETE FROM gifts WHERE id = :id") suspend fun deleteGift(id: Long)
 
     @Delete suspend fun deleteTxn(t: Txn)
     @Query("DELETE FROM budgets WHERE categoryId = :categoryId") suspend fun deleteBudget(categoryId: Long)
@@ -34,16 +37,18 @@ interface MoneyDao {
     @Insert suspend fun insertCategories(c: List<Category>)
     @Insert suspend fun insertTxns(t: List<Txn>)
     @Insert suspend fun insertBudgets(b: List<Budget>)
+    @Insert suspend fun insertGifts(g: List<Gift>)
 
     @Query("DELETE FROM wallets") suspend fun clearWallets()
     @Query("DELETE FROM categories") suspend fun clearCategories()
     @Query("DELETE FROM txns") suspend fun clearTxns()
     @Query("DELETE FROM budgets") suspend fun clearBudgets()
+    @Query("DELETE FROM gifts") suspend fun clearGifts()
 
     /** Replaces everything in one transaction: a restore either fully happens or not at all. */
     @Transaction
     suspend fun replaceAll(s: Snapshot) {
-        clearTxns(); clearBudgets(); clearCategories(); clearWallets()
-        insertWallets(s.wallets); insertCategories(s.categories); insertTxns(s.txns); insertBudgets(s.budgets)
+        clearTxns(); clearBudgets(); clearGifts(); clearCategories(); clearWallets()
+        insertWallets(s.wallets); insertCategories(s.categories); insertTxns(s.txns); insertBudgets(s.budgets); insertGifts(s.gifts)
     }
 }

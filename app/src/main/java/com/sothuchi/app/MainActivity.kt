@@ -16,8 +16,11 @@ import androidx.compose.ui.platform.LocalContext
 import com.sothuchi.app.data.AchievementStore
 import com.sothuchi.app.domain.Achievement
 import com.sothuchi.app.domain.earned
+import com.sothuchi.app.ui.voice.VoiceScreen
 import com.sothuchi.app.ui.fx.AchievementUnlock
 import com.sothuchi.app.ui.fx.CatPeek
+import com.sothuchi.app.ui.fx.CatLoading
+import com.sothuchi.app.ui.fx.CatBusyPill
 import com.sothuchi.app.ui.fx.PawTapFx
 import com.sothuchi.app.ui.components.PawSwipe
 import com.sothuchi.app.ui.components.SaveFx
@@ -104,6 +107,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.sothuchi.app.data.TxnType
+import com.sothuchi.app.domain.toBase
 import com.sothuchi.app.ui.LocalVi
 import com.sothuchi.app.ui.screens.*
 import com.sothuchi.app.ui.theme.AppTheme
@@ -128,8 +132,11 @@ private object R_ {
     const val DETAIL = "detail"
     const val WALLETS = "wallets"
     const val BUDGETS = "budgets"
+    const val GIFTS = "gifts"
     const val CATEGORIES = "categories"
     const val ACCOUNT = "account"
+    /** Listening for a spoken entry: a full screen with the cat, not a tab. */
+    const val VOICE = "voice"
     val TABS = setOf(HOME, HISTORY, STATS, SETTINGS)
 }
 
@@ -161,8 +168,10 @@ class MainActivity : FragmentActivity() {
         if (savedInstanceState == null) handle(intent)
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
+            // Before anything is drawn: dates, separators and symbols follow the language.
+            com.sothuchi.app.l10n.L10n.use(settings.lang)
             CompositionLocalProvider(
-                LocalVi provides settings.vi, LocalHideAmounts provides settings.hideAmounts, LocalReduceMotion provides rememberReduceMotion(),
+                LocalVi provides settings.vi, com.sothuchi.app.ui.LocalLang provides settings.lang, com.sothuchi.app.ui.LocalCurrency provides settings.currency, LocalHideAmounts provides settings.hideAmounts, LocalReduceMotion provides rememberReduceMotion(),
             ) {
                 AppTheme(settings.theme) {
                     // Status and navigation bar icons follow the app's theme, not only the phone's.
@@ -233,7 +242,7 @@ class MainActivity : FragmentActivity() {
         })
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle(if (vi) "Mở khóa Sổ Thu Chi" else "Unlock Money Note")
+                .setTitle(com.sothuchi.app.l10n.L10n.pick(vm.settings.value.lang, "Unlock Money Note", "Mở khóa Sổ Thu Chi"))
                 .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
                 .build(),
         )
@@ -268,6 +277,7 @@ class MainActivity : FragmentActivity() {
         val route = entry?.destination?.route?.substringBefore('?')
         val add by openAdd.collectAsStateWithLifecycle()
         val sync by vm.sync.state.collectAsStateWithLifecycle()
+        val rates by vm.rates.collectAsStateWithLifecycle()
 
         var saves by rememberSaveable { mutableIntStateOf(0) }
         // What to play for the last save, and where its coins should fly (the balance, when we came from Overview).
@@ -313,6 +323,8 @@ class MainActivity : FragmentActivity() {
         val msgUndo = tr("Undo", "Hoàn tác")
         // Deleting always offers Undo, from the edit screen and from a swipe in History.
         val deleteWithUndo: (com.sothuchi.app.data.Txn) -> Unit = { t ->
+            // The list shows amounts in the main currency; undo must bring back what was stored.
+            val t = data?.txns?.firstOrNull { it.id == t.id } ?: t
             vm.deleteTxn(t)
             scope.launch {
                 snack.currentSnackbarData?.dismiss()
@@ -342,9 +354,9 @@ class MainActivity : FragmentActivity() {
         ) { bars ->
             // The tab screens stop above the bottom bar, so their last rows can be scrolled into view.
             val tab = Modifier.statusBarsPadding().padding(bottom = (bars.calculateBottomPadding() - BUTTON_RISE).coerceAtLeast(0.dp))
-            val snapshot = data
+            val snapshot = remember(data, rates, settings.currency) { data?.toBase(settings.currency, rates) }
             if (snapshot == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CatLoading(message = tr("Loading…", "Đang tải…")) }
                 return@Scaffold
             }
             SharedTransitionLayout {
@@ -399,6 +411,7 @@ class MainActivity : FragmentActivity() {
                         onOpenTxn = { nav.open("${R_.ADD}?id=${it.id}") },
                         onSeeHistory = { nav.tab(R_.HISTORY) }, onSeeStats = { nav.tab(R_.STATS) },
                         onWallets = { nav.open(R_.WALLETS) }, onBudgets = { nav.open(R_.BUDGETS) },
+                        onCoach = { if (it == com.sothuchi.app.ui.mascot.CoachTarget.BUDGETS) nav.open(R_.BUDGETS) else nav.tab(R_.STATS) },
                         onCategories = { nav.open(R_.CATEGORIES) },
                         onNew = { nav.open("${R_.ADD}?type=$it") },
                         balanceModifier = sharedBalance(),
@@ -437,7 +450,9 @@ class MainActivity : FragmentActivity() {
                                 update = vm::updateSettings, backupJson = vm::backupJson, csv = vm::csv,
                                 restore = vm::restore, deleteAll = vm::deleteAll,
                                 openWallets = { nav.open(R_.WALLETS) }, openCategories = { nav.open(R_.CATEGORIES) },
-                                openBudgets = { nav.open(R_.BUDGETS) }, openAccount = { nav.open(R_.ACCOUNT) },
+                                openBudgets = { nav.open(R_.BUDGETS) }, openGifts = { nav.open(R_.GIFTS) }, openAccount = { nav.open(R_.ACCOUNT) },
+                                switchCurrency = vm::switchCurrency, undoConversion = vm::undoConversion,
+                                relabel = vm::relabelDefaults,
                             ),
                         )
                         // A cat looks over the edge of the bar now and then (not while animations are off).
@@ -445,13 +460,24 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 composable(
-                    "${R_.ADD}?id={id}&type={type}",
-                    listOf(navArgument("id") { type = NavType.LongType; defaultValue = -1L }, navArgument("type") { type = NavType.StringType; defaultValue = TxnType.EXPENSE.name }),
+                    "${R_.ADD}?id={id}&type={type}&amount={amount}&cat={cat}&note={note}",
+                    listOf(
+                        navArgument("id") { type = NavType.LongType; defaultValue = -1L },
+                        navArgument("type") { type = NavType.StringType; defaultValue = TxnType.EXPENSE.name },
+                        navArgument("amount") { type = NavType.LongType; defaultValue = 0L },
+                        navArgument("cat") { type = NavType.LongType; defaultValue = -1L },
+                        navArgument("note") { type = NavType.StringType; defaultValue = "" },
+                    ),
                 ) { e ->
                     val id = e.arguments?.getLong("id") ?: -1L
-                    val editing = remember(id) { snapshot.txns.firstOrNull { it.id == id } }
+                    // The form works in each wallet's own money, so it reads the data as stored.
+                    val stored = snapshot.raw ?: snapshot
+                    val editing = remember(id) { stored.txns.firstOrNull { it.id == id } }
                     AddTxnScreen(
-                        snapshot, editing,
+                        stored, editing, rates = rates,
+                        prefillAmount = e.arguments?.getLong("amount") ?: 0L,
+                        prefillCategory = e.arguments?.getLong("cat")?.takeIf { it > 0 },
+                        prefillNote = e.arguments?.getString("note").orEmpty(),
                         startType = runCatching { TxnType.valueOf(e.arguments?.getString("type")!!) }.getOrDefault(TxnType.EXPENSE),
                         onSave = {
                             if (e.onTop()) {
@@ -475,6 +501,22 @@ class MainActivity : FragmentActivity() {
                         onBack = { nav.back(e) },
                     )
                 }
+                composable(R_.VOICE) { e ->
+                    val currencyHere = com.sothuchi.app.ui.LocalCurrency.current
+                    val voiceMsgNoSum = tr("Couldn't hear an amount: enter it below", "Chưa nghe rõ số tiền: bạn nhập thêm bên dưới")
+                    // Replaces the listening screen, so Back from the form returns to Overview, not to the mic.
+                    VoiceScreen(
+                        onHeard = { said ->
+                            val heard = com.sothuchi.app.domain.parseVoice(said, snapshot.categories, com.sothuchi.app.domain.fractionDigits(currencyHere), currencyHere == "VND")
+                            nav.navigate("${R_.ADD}?type=${heard.type.name}&amount=${heard.amount}&cat=${heard.categoryId ?: -1}&note=${android.net.Uri.encode(heard.note)}") {
+                                popUpTo(R_.VOICE) { inclusive = true }
+                            }
+                            if (heard.amount == 0L) scope.launch { snack.currentSnackbarData?.dismiss(); snack.showSnackbar(voiceMsgNoSum) }
+                        },
+                        onTyping = { nav.navigate(R_.ADD) { popUpTo(R_.VOICE) { inclusive = true } } },
+                        onBack = { nav.back(e) },
+                    )
+                }
                 composable(R_.WALLETS) { e ->
                     WalletsScreen(
                         snapshot, snack, vm::saveWallet, vm::removeWallet, onTransfer = { nav.open("${R_.ADD}?type=${TxnType.TRANSFER}") },
@@ -483,6 +525,12 @@ class MainActivity : FragmentActivity() {
                 }
                 composable(R_.ACCOUNT) { e -> AccountScreen(vm.cloud, sync, vm.sync::syncNow, { vm.sync.deleteAccount() }) { nav.back(e) } }
                 composable(R_.BUDGETS) { e -> BudgetsScreen(snapshot, vm::setBudget) { nav.back(e) } }
+                composable(R_.GIFTS) { e ->
+                    GiftBookScreen(
+                        snapshot.gifts, settings.currency, vm::saveGift, vm::removeGift,
+                        onBack = { nav.back(e) },
+                    )
+                }
                 composable(
                     "${R_.CATEGORIES}?type={type}",
                     listOf(navArgument("type") { type = NavType.StringType; defaultValue = TxnType.EXPENSE.name }),
@@ -492,6 +540,9 @@ class MainActivity : FragmentActivity() {
                 }
             }
             }
+            Box(Modifier.fillMaxSize().statusBarsPadding().padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
+                CatBusyPill(sync.syncing, tr("Syncing…", "Đang đồng bộ…"))
+            }
             PawSwipe(paws)
             PawTapFx(pawTaps, (bars.calculateBottomPadding() - BUTTON_RISE).coerceAtLeast(0.dp))
             AchievementUnlock(celebrate, onDone = { celebrate = null })
@@ -499,6 +550,7 @@ class MainActivity : FragmentActivity() {
             AddFan(
                 fan, (bars.calculateBottomPadding() - BUTTON_RISE).coerceAtLeast(0.dp), onDismiss = { fan = false },
                 onPick = { type -> fan = false; nav.open("${R_.ADD}?type=${type.name}") },
+                onVoice = { fan = false; nav.open(R_.VOICE) },
             )
             sync.conflict?.let { ConflictDialog(it.phoneEntries, it.accountEntries, vm.sync::keepPhone, vm.sync::keepAccount, vm.sync::later) }
             // A tapped reminder asks for the new-entry screen. Here, not higher up: on a cold start the data is still

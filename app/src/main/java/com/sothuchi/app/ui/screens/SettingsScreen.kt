@@ -37,6 +37,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sothuchi.app.cloud.SyncState
 import com.sothuchi.app.data.LangPref
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.outlined.Payments
+import com.sothuchi.app.data.localCurrency
+import com.sothuchi.app.domain.currencySymbol
+import com.sothuchi.app.domain.fold
+import com.sothuchi.app.domain.moneyLocale
+import com.sothuchi.app.ui.LocalVi
 import com.sothuchi.app.data.Settings
 import com.sothuchi.app.data.ThemePref
 import com.sothuchi.app.ui.components.SectionCard
@@ -55,8 +63,17 @@ class SettingsActions(
     val openWallets: () -> Unit,
     val openCategories: () -> Unit,
     val openBudgets: () -> Unit,
+    val openGifts: () -> Unit,
     val openAccount: () -> Unit,
+    /** Renames starter wallets and categories that still have their default names to [lang]. */
+    val relabel: (String) -> Unit,
+    /** Changes the main currency; with convert=true also rewrites the saved amounts. False when the rates are missing. */
+    val switchCurrency: suspend (String?, Boolean, LangPref?) -> Boolean,
+    val undoConversion: suspend () -> Unit,
 )
+
+/** A currency change waiting for the answer: [from] and [to] are the money before and after; [language] is set with it when the language changed too. */
+private data class PendingCurrency(val pick: String?, val from: String, val to: String, val language: LangPref? = null, val busy: Boolean = false, val failed: Boolean = false)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +81,10 @@ fun SettingsScreen(settings: Settings, snack: SnackbarHostState, sync: SyncState
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var langDialog by remember { mutableStateOf(false) }
+    var currencyDialog by remember { mutableStateOf(false) }
+    val msgConverted = tr("Amounts converted at today's rate", "Đã quy đổi số tiền theo tỷ giá hôm nay")
+    val msgUndoConvert = tr("Undo", "Hoàn tác")
+    var pendingCurrency by remember { mutableStateOf<PendingCurrency?>(null) }
     var themeDialog by remember { mutableStateOf(false) }
     var timeDialog by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
@@ -149,12 +170,12 @@ fun SettingsScreen(settings: Settings, snack: SnackbarHostState, sync: SyncState
             Item(Icons.Outlined.AccountBalanceWallet, tr("Wallets", "Ví"), onClick = actions.openWallets)
             Item(Icons.Outlined.Category, tr("Categories", "Danh mục"), onClick = actions.openCategories)
             Item(Icons.Outlined.Savings, tr("Budgets", "Ngân sách"), onClick = actions.openBudgets)
+            Item(Icons.Outlined.CardGiftcard, tr("Gift book", "Sổ mừng"), onClick = actions.openGifts)
+            Item(Icons.Outlined.Payments, tr("Currency", "Đơn vị tiền"), currencyLabel(settings.currency, LocalVi.current)) { currencyDialog = true }
         }
 
         Group(tr("General", "Chung")) {
-            Item(Icons.Outlined.Language, tr("Language", "Ngôn ngữ"), when (settings.language) {
-                LangPref.SYSTEM -> tr("Phone setting", "Theo điện thoại"); LangPref.VI -> "Tiếng Việt"; LangPref.EN -> "English"
-            }) { langDialog = true }
+            Item(Icons.Outlined.Language, tr("Language", "Ngôn ngữ"), if (settings.language == LangPref.SYSTEM) tr("Phone setting", "Theo điện thoại") else langName(settings.language)) { langDialog = true }
             Item(Icons.Outlined.DarkMode, tr("Theme", "Giao diện"), when (settings.theme) {
                 ThemePref.SYSTEM -> tr("Phone setting", "Theo điện thoại"); ThemePref.LIGHT -> tr("Light", "Sáng"); ThemePref.DARK -> tr("Dark", "Tối")
             }) { themeDialog = true }
@@ -230,11 +251,66 @@ fun SettingsScreen(settings: Settings, snack: SnackbarHostState, sync: SyncState
         CheckPinDialog(settings.pinHash, onOk = { afterPin = null; then() }, onDismiss = { afterPin = null })
     }
 
+    if (currencyDialog) CurrencyDialog(settings.currencyPref, { currencyDialog = false }) { code ->
+        // Does the new money differ from today's? Then ask whether the saved amounts should be converted.
+        val next = settings.copy(currencyPref = code).currency
+        if (next != settings.currency) pendingCurrency = PendingCurrency(code, settings.currency, next)
+        else actions.update { it.copy(currencyPref = code) }
+    }
+    pendingCurrency?.let { p ->
+        AlertDialog(
+            onDismissRequest = { pendingCurrency = null },
+            title = { Text(tr("Change to ${p.to}?", "Đổi sang ${p.to}?")) },
+            text = {
+                Text(
+                    if (p.failed) tr("Could not get exchange rates. Check the internet and try again, or only change how amounts are shown.", "Không lấy được tỷ giá. Hãy kiểm tra mạng rồi thử lại, hoặc chỉ đổi cách hiển thị.")
+                    else tr(
+                        "Convert what is saved from ${p.from} to ${p.to} at today's rate, or keep the numbers and only change the sign?",
+                        "Quy đổi số đã ghi từ ${p.from} sang ${p.to} theo tỷ giá hôm nay, hay giữ nguyên con số và chỉ đổi ký hiệu?",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(enabled = !p.busy, onClick = {
+                    pendingCurrency = p.copy(busy = true, failed = false)
+                    scope.launch {
+                        if (actions.switchCurrency(p.pick, true, p.language)) {
+                            pendingCurrency = null
+                            p.language?.let { actions.relabel(settings.copy(language = it).lang) }
+                            snack.currentSnackbarData?.dismiss()
+                            if (snack.showSnackbar(msgConverted, msgUndoConvert, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed) actions.undoConversion()
+                        } else pendingCurrency = p.copy(busy = false, failed = true)
+                    }
+                }) { Text(if (p.busy) tr("Converting…", "Đang quy đổi…") else tr("Convert amounts", "Quy đổi số tiền")) }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(enabled = !p.busy, onClick = {
+                        actions.update { it.copy(currencyPref = p.pick, language = p.language ?: it.language) }
+                        p.language?.let { actions.relabel(settings.copy(language = it).lang) }
+                        pendingCurrency = null
+                    }) { Text(tr("Only the sign", "Chỉ đổi ký hiệu")) }
+                    TextButton(enabled = !p.busy, onClick = { pendingCurrency = null }) { Text(tr("Cancel", "Hủy")) }
+                }
+            },
+        )
+    }
+
     if (langDialog) Choice(
         tr("Language", "Ngôn ngữ"),
-        listOf(LangPref.SYSTEM to tr("Phone setting", "Theo điện thoại"), LangPref.VI to "Tiếng Việt", LangPref.EN to "English"),
+        LangPref.values().map { it to (if (it == LangPref.SYSTEM) tr("Phone setting", "Theo điện thoại") else langName(it)) },
         settings.language, { langDialog = false },
-    ) { v -> actions.update { it.copy(language = v) } }
+    ) { v ->
+        // The currency follows the language unless a currency was picked by hand. Either way the amounts are in the old
+        // currency, so ask whether to convert them or keep the numbers and only change the sign.
+        // The language is applied only once the person answers, so a conversion still knows the money it starts from.
+        val next = settings.copy(language = v, currencyPref = null).currency
+        if (next != settings.currency) pendingCurrency = PendingCurrency(null, settings.currency, next, language = v)
+        else {
+            actions.update { it.copy(language = v) }
+            actions.relabel(settings.copy(language = v).lang)
+        }
+    }
 
     if (themeDialog) Choice(
         tr("Theme", "Giao diện"),
@@ -359,7 +435,7 @@ private fun <T> Choice(title: String, options: List<Pair<T, String>>, selected: 
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 options.forEach { (v, label) ->
                     Row(Modifier.fillMaxWidth().clickable { onPick(v); onDismiss() }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(v == selected, { onPick(v); onDismiss() })
@@ -371,4 +447,84 @@ private fun <T> Choice(title: String, options: List<Pair<T, String>>, selected: 
         confirmButton = {},
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Close", "Đóng")) } },
     )
+}
+
+/** "VND · ₫ Vietnamese Dong", in the reader's language. */
+private fun currencyLabel(code: String, vi: Boolean): String {
+    val c = runCatching { java.util.Currency.getInstance(code) }.getOrNull() ?: return code
+    val loc = moneyLocale(vi)
+    return "$code · ${currencySymbol(code, vi)} ${c.getDisplayName(loc)}"
+}
+
+/** Every currency the phone knows, searchable by code, name or symbol; the phone's own and the common ones come first. */
+@Composable
+internal fun CurrencyDialog(
+    current: String?, onDismiss: () -> Unit, followText: String? = null, showNote: Boolean = true, onPick: (String?) -> Unit,
+) {
+    val vi = LocalVi.current
+    var query by remember { mutableStateOf("") }
+    val first = listOf(localCurrency(), "VND", "USD", "EUR", "GBP", "JPY", "CNY", "KRW", "THB", "SGD", "AUD", "CAD", "INR", "IDR", "PHP", "MYR").distinct()
+    val all = remember(vi) {
+        // The money in use in each country of the world; historical codes (AFA, ALK…) are left out.
+        val known = java.util.Locale.getISOCountries().mapNotNull { c ->
+            runCatching { java.util.Currency.getInstance(java.util.Locale("", c)) }.getOrNull()
+        }.filter { it.currencyCode != "XXX" && it.defaultFractionDigits >= 0 }.map { it.currencyCode }.toSet()
+        (first.filter { it in known } + (known - first.toSet()).sorted())
+    }
+    val shown = all.filter { query.isBlank() || fold(currencyLabel(it, vi)).contains(fold(query.trim())) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tr("Currency", "Đơn vị tiền")) },
+        text = {
+            Column {
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("Search", "Tìm")) })
+                Spacer(Modifier.height(8.dp))
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    // Not picking one: đồng for Vietnamese, the phone's region's money otherwise.
+                    if (query.isBlank()) item(key = "auto") {
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPick(null); onDismiss() }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(current == null, null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(followText ?: tr("Follow the language", "Theo ngôn ngữ của app"), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    items(shown, key = { it }) { code ->
+                        Row(
+                            Modifier.fillMaxWidth().clickable { onPick(code); onDismiss() }.padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(code == current, null)
+                            Spacer(Modifier.width(12.dp))
+                            Text(currencyLabel(code, vi), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                if (showNote) Spacer(Modifier.height(8.dp))
+                if (showNote) Text(
+                    tr(
+                        "Rates are read from the internet once a day. You can convert what is saved, or only change how it is shown.",
+                        "Tỷ giá lấy từ internet mỗi ngày. Bạn có thể quy đổi số đã ghi, hoặc chỉ đổi cách hiển thị.",
+                    ),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Close", "Đóng")) } },
+    )
+}
+
+/** Each language in its own words, so a person can find theirs whatever the app currently shows. */
+private fun langName(l: LangPref) = when (l) {
+    LangPref.SYSTEM -> ""
+    LangPref.VI -> "Tiếng Việt"
+    LangPref.EN -> "English"
+    LangPref.ES -> "Español"
+    LangPref.FR -> "Français"
+    LangPref.ZH -> "中文"
+    LangPref.JA -> "日本語"
+    LangPref.KO -> "한국어"
+    LangPref.TH -> "ไทย"
 }

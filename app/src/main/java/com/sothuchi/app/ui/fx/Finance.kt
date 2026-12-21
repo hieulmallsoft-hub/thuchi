@@ -216,7 +216,11 @@ fun FinancialTree(stage: TreeStage, modifier: Modifier = Modifier) {
 @Composable
 fun PawCalendar(ym: YearMonth, days: Set<Int>, modifier: Modifier = Modifier, today: LocalDate = LocalDate.now()) {
     val vi = LocalVi.current
-    val labels = if (vi) listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN") else listOf("M", "T", "W", "T", "F", "S", "S")
+    val labels = when {
+        vi -> listOf("T2", "T3", "T4", "T5", "T6", "T7", "CN")
+        com.sothuchi.app.l10n.L10n.code == "en" -> listOf("M", "T", "W", "T", "F", "S", "S")
+        else -> java.time.DayOfWeek.values().map { it.getDisplayName(java.time.format.TextStyle.NARROW, com.sothuchi.app.l10n.L10n.locale) }
+    }
     val blanks = leadingBlanks(ym)
     val rows = ceil((blanks + ym.lengthOfMonth()) / 7f).toInt()
     val stamped = days.sorted()

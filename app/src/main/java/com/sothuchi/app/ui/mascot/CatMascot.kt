@@ -76,6 +76,7 @@ fun CatMascot(
         CatMood.HAPPY -> tr("The cat is happy", "Mèo đang vui")
         CatMood.CELEBRATE -> tr("The cat is celebrating", "Mèo đang ăn mừng")
         CatMood.WORRIED -> tr("The cat is worried: a budget is used up", "Mèo đang lo: có ngân sách bị vượt")
+        CatMood.LISTEN -> tr("The cat is listening", "Mèo đang lắng nghe")
         CatMood.SLEEP -> tr("The cat is asleep", "Mèo đang ngủ")
     }
     Canvas(modifier.aspectRatio(CAT_WIDTH / CAT_HEIGHT).semantics { contentDescription = description }) {

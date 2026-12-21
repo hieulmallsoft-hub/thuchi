@@ -25,10 +25,11 @@ fun syncStep(local: String, last: String?, remote: String?, phoneIsNew: Boolean)
 fun fingerprint(s: Snapshot): String {
     val sorted = Snapshot(
         s.wallets.sortedBy { it.id }, s.categories.sortedBy { it.id }, s.txns.sortedBy { it.id }, s.budgets.sortedBy { it.categoryId },
+        gifts = s.gifts.sortedBy { it.id },
     )
     return MessageDigest.getInstance("SHA-256").digest(Backup.toJson(sorted, exportedAt = 0).toByteArray())
         .joinToString("") { "%02x".format(it) }
 }
 
 /** Nothing typed in yet: only the starter wallets and categories. Safe to replace with the account's data. */
-fun isUntouched(s: Snapshot): Boolean = s.txns.isEmpty() && s.budgets.isEmpty() && s.wallets.all { it.initialBalance == 0L }
+fun isUntouched(s: Snapshot): Boolean = s.txns.isEmpty() && s.budgets.isEmpty() && s.gifts.isEmpty() && s.wallets.all { it.initialBalance == 0L }

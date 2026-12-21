@@ -13,5 +13,7 @@ enum class CatMood(val durationMs: Long?, val priority: Int) {
     HAPPY(2400, 2),
     CELEBRATE(3400, 4),
     WORRIED(3600, 3),
+    /** Ears up and head tilted while the voice screen listens. Goes on until the screen closes. */
+    LISTEN(null, 0),
     SLEEP(null, 0),
 }

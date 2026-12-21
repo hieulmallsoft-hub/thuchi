@@ -73,6 +73,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.sothuchi.app.ui.money
 import com.sothuchi.app.ui.tr
 import java.time.LocalDate
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import java.time.LocalTime
 import java.time.YearMonth
 
@@ -81,7 +83,11 @@ private fun longDate(d: LocalDate, vi: Boolean): String =
     if (vi) {
         val wd = listOf("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật")[d.dayOfWeek.value - 1]
         "$wd, ${d.dayOfMonth} tháng ${d.monthValue}"
-    } else d.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d", java.util.Locale.ENGLISH))
+    } else {
+        val loc = com.sothuchi.app.l10n.L10n.locale
+        if (com.sothuchi.app.l10n.L10n.code == "en") d.format(java.time.format.DateTimeFormatter.ofPattern("EEEE, MMMM d", loc))
+        else d.format(java.time.format.DateTimeFormatter.ofLocalizedDate(java.time.format.FormatStyle.FULL).withLocale(loc))
+    }
 
 @Composable
 fun HomeScreen(
@@ -96,17 +102,34 @@ fun HomeScreen(
     onBudgets: () -> Unit,
     onCategories: () -> Unit,
     onNew: (TxnType) -> Unit,
+    /** Where the cat's remark sends the person: budgets or reports. */
+    onCoach: (com.sothuchi.app.ui.mascot.CoachTarget) -> Unit = {},
     /** Marks the balance card so it can glide into the Wallets screen's total. */
     balanceModifier: Modifier = Modifier,
 ) {
     val vi = LocalVi.current
+    val cur = com.sothuchi.app.ui.LocalCurrency.current
+    val dec = com.sothuchi.app.domain.fractionDigits(cur)
     val ym = YearMonth.now()
     val bal = balances(data.wallets, data.txns)
+    // Each wallet shows its own money; the total above is everything in the main currency.
+    val stored = data.raw ?: data
+    val ownBal = com.sothuchi.app.domain.nativeBalances(stored)
+    val ownCur = stored.wallets.associate { it.id to it.currency.ifBlank { cur } }
     val total = data.wallets.filter { !it.archived }.sumOf { bal[it.id] ?: 0 }
     val month = summary(data.txns, ym)
     val cats = data.categories.associateBy { it.id }
     val wallets = data.wallets.associateBy { it.id }
-    val fmt = { v: Long -> formatMoney(v, vi) }
+    val fmt = { v: Long -> formatMoney(v, vi, code = cur) }
+    val today = LocalDate.now()
+    val coachContext = androidx.compose.ui.platform.LocalContext.current
+    val coachStore = remember { com.sothuchi.app.data.CoachStore(coachContext) }
+    var coachTick by remember { mutableIntStateOf(0) }
+    val coachCard = remember(data, coachTick, cur) {
+        com.sothuchi.app.ui.mascot.coachTip(data, today, com.sothuchi.app.l10n.L10n.code, cur) { coachStore.canOffer(it, today) }
+    }
+    // Shown once: recording it makes it count for today and for its week.
+    LaunchedEffect(coachCard?.key) { coachCard?.let { coachStore.record(today, it.key) } }
 
     // The cat glances toward a finger on the screen and looks ahead again when it lifts. The touch is only
     // watched (never taken), so scrolling and tapping behave as before.
@@ -159,6 +182,25 @@ fun HomeScreen(
             }
         }
 
+        // The cat's remark of the day, if it has one: a concrete step, and it can be hidden.
+        coachCard?.let { t ->
+            item {
+                SectionCard(Modifier.padding(horizontal = 20.dp), padding = 14.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        com.sothuchi.app.ui.mascot.CatMascot(t.mood, Modifier.width(64.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(t.text, style = MaterialTheme.typography.bodyMedium)
+                            TextButton(onClick = { onCoach(t.target) }, contentPadding = PaddingValues(0.dp)) { Text(t.action) }
+                        }
+                        IconButton(onClick = { coachStore.dismiss(today, t.key); coachTick++ }) {
+                            Icon(Icons.Default.Close, contentDescription = tr("Hide", "Ẩn"))
+                        }
+                    }
+                }
+            }
+        }
+
         // This month, in and out. Side by side only while both amounts fit in full, else one under the other.
         item {
             BoxWithConstraints(Modifier.padding(horizontal = 20.dp).appear(3).fillMaxWidth().softCard()) {
@@ -194,7 +236,7 @@ fun HomeScreen(
                         Spacer(Modifier.width(14.dp))
                         Text(w.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(8.dp))
-                        AnimatedAmount(bal[w.id] ?: 0, fmt, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, hidden = hideAmounts, memoryKey = "wallet${w.id}")
+                        AnimatedAmount(ownBal[w.id] ?: 0, { v: Long -> formatMoney(v, vi, code = ownCur[w.id] ?: cur) }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, hidden = hideAmounts, memoryKey = "wallet${w.id}")
                     }
                 }
             }
@@ -228,7 +270,7 @@ fun HomeScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(tr("Spent", "Đã chi"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AnimatedAmount(month.expense, { formatCompact(it, vi) }, style = MaterialTheme.typography.titleMedium, hidden = hideAmounts, memoryKey = "donutSpent")
+                            AnimatedAmount(month.expense, { formatCompact(it, vi, dec) }, style = MaterialTheme.typography.titleMedium, hidden = hideAmounts, memoryKey = "donutSpent")
                         }
                     }
                     Spacer(Modifier.width(20.dp))
@@ -298,6 +340,8 @@ private fun CatHeader(
     look: State<Offset>, catCentre: MutableState<Offset>, scrolled: () -> Float,
 ) {
     val vi = LocalVi.current
+    val cur = com.sothuchi.app.ui.LocalCurrency.current
+    val dec = com.sothuchi.app.domain.fractionDigits(cur)
     // What the cat is reacting to, if anything; looked up again whenever something new happens.
     val changes by mascot.changes.collectAsStateWithLifecycle()
     val playing = remember(changes) { mascot.take() }
@@ -396,6 +440,8 @@ private fun CatHeader(
 @Composable
 private fun FlowStat(label: String, amount: Long, icon: ImageVector, color: Color, hidden: Boolean, modifier: Modifier = Modifier) {
     val vi = LocalVi.current
+    val cur = com.sothuchi.app.ui.LocalCurrency.current
+    val dec = com.sothuchi.app.domain.fractionDigits(cur)
     Row(modifier.padding(horizontal = 12.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(30.dp).clip(CircleShape).background(color.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(17.dp), tint = color)
@@ -404,8 +450,8 @@ private fun FlowStat(label: String, amount: Long, icon: ImageVector, color: Colo
         Column {
             Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AnimatedAmount(
-                amount, { formatMoney(it, vi) }, style = MaterialTheme.typography.titleMedium,
-                fontSize = if (formatMoney(amount, vi).length > 12) 13.sp else 15.sp, fontWeight = FontWeight.ExtraBold, hidden = hidden, color = color, memoryKey = "flow$label",
+                amount, { formatMoney(it, vi, code = cur) }, style = MaterialTheme.typography.titleMedium,
+                fontSize = if (formatMoney(amount, vi, code = cur).length > 12) 13.sp else 15.sp, fontWeight = FontWeight.ExtraBold, hidden = hidden, color = color, memoryKey = "flow$label",
             )
         }
     }

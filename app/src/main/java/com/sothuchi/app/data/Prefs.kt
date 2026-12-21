@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.Locale
 
-enum class LangPref { SYSTEM, VI, EN }
+enum class LangPref(val code: String?) { SYSTEM(null), VI("vi"), EN("en"), ES("es"), FR("fr"), ZH("zh"), JA("ja"), KO("ko"), TH("th") }
 enum class ThemePref { SYSTEM, LIGHT, DARK }
 
 data class Settings(
@@ -21,13 +21,19 @@ data class Settings(
     /** Hide amounts on the overview (for using the app in public). */
     val hideAmounts: Boolean = false,
     val seeded: Boolean = false,
+    /** ISO 4217 code the person picked, or null while they have not: then the currency follows the language. */
+    val currencyPref: String? = null,
 ) {
-    val vi: Boolean
-        get() = when (language) {
-            LangPref.VI -> true
-            LangPref.EN -> false
-            LangPref.SYSTEM -> Locale.getDefault().language == "vi"
-        }
+    /** The one currency every amount is in: the pick, else đồng for Vietnamese and the phone's region's money otherwise. */
+    val currency: String get() = currencyPref ?: when (lang) {
+        "vi" -> "VND"; "ja" -> "JPY"; "zh" -> "CNY"; "ko" -> "KRW"; "th" -> "THB"; "es", "fr" -> "EUR"
+        else -> localCurrency()
+    }
+
+    /** The language code the app speaks: the pick, or the phone's language when the app has it, else English. */
+    val lang: String get() = language.code ?: com.sothuchi.app.l10n.L10n.forPhone()
+
+    val vi: Boolean get() = lang == "vi"
 }
 
 /** Small app settings in SharedPreferences, exposed as a StateFlow. */
@@ -46,6 +52,8 @@ class Prefs(context: Context) {
         pinHash = sp.getString("pinHash", "").orEmpty(),
         hideAmounts = sp.getBoolean("hideAmounts", false),
         seeded = sp.getBoolean("seeded", false),
+        // Before this setting existed everything was in đồng, so an existing install keeps it; a new one follows the language.
+        currencyPref = sp.getString("currency", null) ?: if (!sp.contains("currencyKnown") && sp.getBoolean("seeded", false)) "VND" else null,
     )
 
     fun update(block: (Settings) -> Settings) {
@@ -53,8 +61,12 @@ class Prefs(context: Context) {
         sp.edit()
             .putString("language", s.language.name).putString("theme", s.theme.name)
             .putBoolean("reminderOn", s.reminderOn).putInt("reminderHour", s.reminderHour).putInt("reminderMinute", s.reminderMinute)
-            .putBoolean("lockOn", s.lockOn).putString("pinHash", s.pinHash).putBoolean("hideAmounts", s.hideAmounts).putBoolean("seeded", s.seeded)
+            .putBoolean("lockOn", s.lockOn).putString("pinHash", s.pinHash).putBoolean("hideAmounts", s.hideAmounts).putBoolean("seeded", s.seeded).putString("currency", s.currencyPref).putBoolean("currencyKnown", true)
             .apply()
         _settings.value = s
     }
 }
+
+/** The money of the phone's region, or đồng when that cannot be told. */
+fun localCurrency(): String =
+    runCatching { java.util.Currency.getInstance(Locale.getDefault()).currencyCode }.getOrNull()?.takeIf { it != "XXX" } ?: "VND"

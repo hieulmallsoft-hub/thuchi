@@ -20,6 +20,8 @@ data class Wallet(
     /** Hidden from pickers, but its history and balance stay. */
     val archived: Boolean = false,
     val sort: Int = 0,
+    /** ISO 4217 code of the money in this wallet; blank = the app's main currency (and it follows it if that changes). */
+    val currency: String = "",
 )
 
 @Entity(tableName = "categories")
@@ -51,6 +53,8 @@ data class Txn(
     val note: String = "",
     val date: LocalDate,
     val createdAt: Long = System.currentTimeMillis(),
+    /** Only for a TRANSFER between wallets of different currencies: what arrives, in the receiving wallet's currency. */
+    val toAmount: Long? = null,
 )
 
 /** A monthly spending limit for one expense category. */
@@ -58,6 +62,27 @@ data class Txn(
 data class Budget(
     @PrimaryKey val categoryId: Long,
     val monthlyLimit: Long,
+)
+
+/** The occasion a gift was for. */
+enum class GiftEvent { WEDDING, FUNERAL, BABY, HOUSE, BIRTHDAY, OTHER }
+
+/**
+ * A cash gift (mừng cưới, đám hiếu, ...): given to someone, or received from them. It is a record for the gift book,
+ * not money in a wallet, so it does not change any balance. [currency] is the money it was given in.
+ */
+@Entity(tableName = "gifts", indices = [Index("person")])
+data class Gift(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val person: String,
+    /** True: I gave it. False: I received it. */
+    val given: Boolean,
+    val amount: Long,
+    val currency: String,
+    val event: GiftEvent,
+    val date: LocalDate,
+    val note: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
 )
 
 class Converters {
@@ -71,4 +96,7 @@ data class Snapshot(
     val categories: List<Category> = emptyList(),
     val txns: List<Txn> = emptyList(),
     val budgets: List<Budget> = emptyList(),
+    val gifts: List<Gift> = emptyList(),
+    /** Set on the view the screens read (everything in the main currency): the data as stored, in each wallet's own money. */
+    val raw: Snapshot? = null,
 )

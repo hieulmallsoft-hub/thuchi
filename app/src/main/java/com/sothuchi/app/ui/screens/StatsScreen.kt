@@ -63,6 +63,8 @@ import java.time.YearMonth
 @Composable
 fun StatsScreen(data: Snapshot, unlocked: Set<String> = emptySet(), onCategory: (categoryId: Long?, month: YearMonth) -> Unit) {
     val vi = LocalVi.current
+    val cur = com.sothuchi.app.ui.LocalCurrency.current
+    val dec = com.sothuchi.app.domain.fractionDigits(cur)
     var ym by rememberSaveable { mutableStateOf(YearMonth.now()) }
     var type by rememberSaveable { mutableStateOf(TxnType.EXPENSE) }
     // The entrance of the cards plays once; turning to another month only turns the page.
@@ -109,6 +111,8 @@ fun StatsScreen(data: Snapshot, unlocked: Set<String> = emptySet(), onCategory: 
 @Composable
 private fun StatsMonth(data: Snapshot, ym: YearMonth, type: TxnType, onCategory: (categoryId: Long?, month: YearMonth) -> Unit) {
     val vi = LocalVi.current
+    val cur = com.sothuchi.app.ui.LocalCurrency.current
+    val dec = com.sothuchi.app.domain.fractionDigits(cur)
     val shares = byCategory(data.txns, data.categories, ym, type)
     val sum = summary(data.txns, ym)
     val total = if (type == TxnType.EXPENSE) sum.expense else sum.income
@@ -120,7 +124,7 @@ private fun StatsMonth(data: Snapshot, ym: YearMonth, type: TxnType, onCategory:
         HeroCard(Modifier.appear(0)) {
             Text(tr("Net this month", "Chênh lệch tháng"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             AnimatedAmount(
-                sum.net, { com.sothuchi.app.domain.formatMoney(it, vi, signed = true) },
+                sum.net, { com.sothuchi.app.domain.formatMoney(it, vi, signed = true, code = cur) },
                 style = MaterialTheme.typography.headlineMedium,
             )
             Spacer(Modifier.height(14.dp))
@@ -146,7 +150,7 @@ private fun StatsMonth(data: Snapshot, ym: YearMonth, type: TxnType, onCategory:
                     DonutChart(shares.map { calm(it.category?.color ?: 0xFF868E96) to it.total.toFloat() }, size = 184.dp, thickness = 16.dp) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(if (type == TxnType.EXPENSE) tr("Spent", "Đã chi") else tr("Earned", "Đã thu"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AnimatedAmount(total, { formatCompact(it, vi) }, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                            AnimatedAmount(total, { formatCompact(it, vi, dec) }, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                             change?.let {
                                 val up = it > 0
                                 // More spending is bad news, more income good news.
@@ -207,7 +211,7 @@ private fun StatsMonth(data: Snapshot, ym: YearMonth, type: TxnType, onCategory:
         SectionCard(Modifier.appear(3)) {
             SectionTitle(tr("Last 6 months", "6 tháng gần nhất"))
             val months = (5 downTo 0).map { ym.minusMonths(it.toLong()) }
-            MonthlyBars(months.map { m -> summary(data.txns, m).let { it.income to it.expense } }, months.map { if (vi) "T${it.monthValue}" else it.month.name.take(3).lowercase().replaceFirstChar(Char::uppercase) })
+            MonthlyBars(months.map { m -> summary(data.txns, m).let { it.income to it.expense } }, months.map { when { vi -> "T${it.monthValue}"; com.sothuchi.app.l10n.L10n.code == "en" -> it.month.name.take(3).lowercase().replaceFirstChar(Char::uppercase); else -> it.month.getDisplayName(java.time.format.TextStyle.SHORT, com.sothuchi.app.l10n.L10n.locale) } })
             Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).clip(CircleShape).background(Green)); Text("  " + tr("Income", "Thu"), style = MaterialTheme.typography.labelSmall)
                 Spacer(Modifier.width(16.dp))
@@ -244,10 +248,12 @@ private fun StatsMonth(data: Snapshot, ym: YearMonth, type: TxnType, onCategory:
 @Composable
 private fun MonthlyBars(values: List<Pair<Long, Long>>, labels: List<String>) {
     val vi = LocalVi.current
+    val cur = com.sothuchi.app.ui.LocalCurrency.current
+    val dec = com.sothuchi.app.domain.fractionDigits(cur)
     val max = values.maxOfOrNull { maxOf(it.first, it.second) }?.coerceAtLeast(1) ?: 1
     val labelColor = MaterialTheme.colorScheme.onSurfaceVariant
     // 0, not the 1 used to avoid dividing by zero, when there is nothing yet.
-    Text(if (LocalHideAmounts.current) MASKED else formatCompact(values.maxOfOrNull { maxOf(it.first, it.second) } ?: 0, vi), fontSize = 11.sp, color = labelColor)
+    Text(if (LocalHideAmounts.current) MASKED else formatCompact(values.maxOfOrNull { maxOf(it.first, it.second) } ?: 0, vi, dec), fontSize = 11.sp, color = labelColor)
     // Bars grow from the baseline, one month after the other.
     val grow = remember { Animatable(0f) }
     LaunchedEffect(values) { grow.snapTo(0f); grow.animateTo(1f, tween(Motion.CELEBRATION, easing = FastOutSlowInEasing)) }

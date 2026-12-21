@@ -10,6 +10,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.UnfoldMore
+import com.sothuchi.app.domain.currencySymbol
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,9 +54,14 @@ fun WalletsScreen(
     heroModifier: Modifier = Modifier,
 ) {
     val vi = LocalVi.current
-    val bal = balances(data.wallets, data.txns)
-    val active = data.wallets.filter { !it.archived }
-    val archived = data.wallets.filter { it.archived }
+    val cur = com.sothuchi.app.ui.LocalCurrency.current
+    val dec = com.sothuchi.app.domain.fractionDigits(cur)
+    // Totals are in the main currency; each wallet row and the editor use the wallet's own money, as stored.
+    val baseBal = balances(data.wallets, data.txns)
+    val stored = data.raw ?: data
+    val bal = com.sothuchi.app.domain.nativeBalances(stored)
+    val active = stored.wallets.filter { !it.archived }
+    val archived = stored.wallets.filter { it.archived }
     var editing by remember { mutableStateOf<Wallet?>(null) }
     var adding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -78,7 +85,7 @@ fun WalletsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(tr("Total", "Tổng cộng"), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            AnimatedAmount(active.sumOf { bal[it.id] ?: 0 }, { formatMoney(it, vi) }, style = MaterialTheme.typography.headlineMedium, memoryKey = "walletsTotal")
+                            AnimatedAmount(active.sumOf { baseBal[it.id] ?: 0 }, { formatMoney(it, vi, code = cur) }, style = MaterialTheme.typography.headlineMedium, memoryKey = "walletsTotal")
                         }
                         com.sothuchi.app.ui.fx.WalletOpening(walletOpen, { walletOpen = !walletOpen })
                     }
@@ -102,8 +109,9 @@ fun WalletsScreen(
         val w = editing
         WalletDialog(
             initial = w,
-            takenNames = data.wallets.filter { it.id != w?.id }.map { it.name },
+            takenNames = stored.wallets.filter { it.id != w?.id }.map { it.name },
             currentBalance = w?.let { bal[it.id] ?: 0 } ?: 0,
+            hasHistory = w != null && stored.txns.any { it.walletId == w.id || it.toWalletId == w.id },
             onDismiss = { adding = false; editing = null },
             onSave = { onSave(it); adding = false; editing = null },
             // Without a wallet nothing can be recorded, so the last one stays.
@@ -121,13 +129,15 @@ fun WalletsScreen(
 @Composable
 private fun WalletRow(w: Wallet, balance: Long, dim: Boolean = false, onClick: () -> Unit) {
     val vi = LocalVi.current
+    val cur = w.currency.ifBlank { com.sothuchi.app.ui.LocalCurrency.current }
+    val dec = com.sothuchi.app.domain.fractionDigits(cur)
     Column(Modifier.fillMaxWidth().softCard(MaterialTheme.shapes.medium).clickable(onClick = onClick)) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             IconBubble(w.icon, 42.dp, w.color)
             Spacer(Modifier.width(12.dp))
             Text(w.name, Modifier.weight(1f), fontWeight = FontWeight.Medium, color = if (dim) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
             AnimatedAmount(
-                balance, { formatMoney(it, vi) }, fontWeight = FontWeight.SemiBold,
+                balance, { formatMoney(it, vi, code = cur) }, fontWeight = FontWeight.SemiBold,
                 color = if (balance < 0) MaterialTheme.colorScheme.error else Color.Unspecified, memoryKey = "wallet${w.id}",
             )
         }
@@ -144,6 +154,7 @@ private fun WalletDialog(
     initial: Wallet?,
     takenNames: List<String>,
     currentBalance: Long,
+    hasHistory: Boolean,
     onDismiss: () -> Unit,
     onSave: (Wallet) -> Unit,
     onRemove: (() -> Unit)?,
@@ -156,6 +167,10 @@ private fun WalletDialog(
     // Only a balance the user actually typed changes anything (a negative one can't be shown in the field).
     var balanceTouched by remember { mutableStateOf(false) }
     var confirmRemove by remember { mutableStateOf(false) }
+    val main = com.sothuchi.app.ui.LocalCurrency.current
+    val vi = LocalVi.current
+    var own by remember { mutableStateOf(initial?.currency ?: "") }
+    var pickCurrency by remember { mutableStateOf(false) }
     val duplicate = takenNames.any { it.equals(name.trim(), ignoreCase = true) }
 
     AlertDialog(
@@ -166,9 +181,30 @@ private fun WalletDialog(
                 OutlinedTextField(name, { name = it.take(40) }, label = { Text(tr("Name", "Tên ví")) }, singleLine = true,
                     isError = duplicate, supportingText = if (duplicate) ({ Text(tr("That name is already used", "Tên này đã có rồi")) }) else null, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(10.dp))
-                MoneyField(balance, { balance = it; balanceTouched = true }, tr("Money in it now", "Số dư hiện tại"), Modifier.fillMaxWidth())
-                if (initial != null && currentBalance < 0) {
-                    Text(tr("Now: ", "Hiện tại: ") + money(currentBalance), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                // The wallet's own money: the amount field and the figures below follow it.
+                androidx.compose.runtime.CompositionLocalProvider(com.sothuchi.app.ui.LocalCurrency provides own.ifBlank { main }) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(enabled = !hasHistory) { pickCurrency = true }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(tr("Currency", "Đơn vị tiền"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                if (own.isBlank()) tr("Same as the app", "Giống app") + " (${currencySymbol(main, vi)} $main)" else "${currencySymbol(own, vi)} $own",
+                                style = MaterialTheme.typography.bodyLarge,
+                            )
+                            if (hasHistory) Text(
+                                tr("Can't change once there are entries", "Đã có giao dịch nên không đổi được"),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (!hasHistory) Icon(Icons.Default.UnfoldMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    MoneyField(balance, { balance = it; balanceTouched = true }, tr("Money in it now", "Số dư hiện tại"), Modifier.fillMaxWidth())
+                    if (initial != null && currentBalance < 0) {
+                        Text(tr("Now: ", "Hiện tại: ") + money(currentBalance), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
                 }
                 Spacer(Modifier.height(12.dp))
                 IconColorPicker(icon, color, { icon = it }, { color = it })
@@ -182,11 +218,19 @@ private fun WalletDialog(
                 // Keep the history and change only the starting point, so the balance shown equals what was typed.
                 val flow = currentBalance - (initial?.initialBalance ?: 0)
                 val newInitial = if (initial != null && !balanceTouched) initial.initialBalance else balance - flow
-                onSave(base.copy(name = name.trim(), icon = icon, color = color, initialBalance = newInitial))
+                onSave(base.copy(name = name.trim(), icon = icon, color = color, initialBalance = newInitial, currency = own))
             }) { Text(tr("Save", "Lưu")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Hủy")) } },
     )
+
+    if (pickCurrency) CurrencyDialog(
+        current = own.ifBlank { null }, onDismiss = { pickCurrency = false }, showNote = false,
+        followText = tr("Same as the app", "Giống app") + " ($main)",
+    ) { code ->
+        val next = if (code == main) "" else code.orEmpty()
+        if (next != own) { own = next; balance = 0; balanceTouched = true }
+    }
 
     if (confirmRemove && onRemove != null) {
         AlertDialog(

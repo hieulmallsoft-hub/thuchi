@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ReceiptLong
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -217,7 +220,7 @@ private fun ReceiptFx(trigger: Int, modifier: Modifier) {
  * after another. Tapping outside closes it. The bar and its tabs stay usable underneath.
  */
 @Composable
-fun AddFan(open: Boolean, bottomBarHeight: androidx.compose.ui.unit.Dp, onDismiss: () -> Unit, onPick: (TxnType) -> Unit) {
+fun AddFan(open: Boolean, bottomBarHeight: androidx.compose.ui.unit.Dp, onDismiss: () -> Unit, onPick: (TxnType) -> Unit, onVoice: () -> Unit = {}) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(open) {
         if (open) shown = true else { delay(Motion.STANDARD.toLong()); shown = false }
@@ -227,42 +230,88 @@ fun AddFan(open: Boolean, bottomBarHeight: androidx.compose.ui.unit.Dp, onDismis
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier.fillMaxSize().padding(bottom = bottomBarHeight)
-                .background(Color(0xFF2B1712).copy(alpha = 0.34f * scrim))
+                .background(Color(0xFF241433).copy(alpha = 0.62f * scrim))
                 .clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss),
         )
         // Where the add button's centre is, measured up from the bottom edge.
         Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 51.dp).size(0.dp)) {
-            data class Slot(val type: TxnType, val icon: ImageVector, val label: String, val color: Color, val x: Float, val y: Float)
+            // Glass bubbles on an arc around the add button, each drifting gently like a bubble in water.
+            data class Slot(val type: TxnType?, val icon: ImageVector, val label: String, val color: Color, val degrees: Float)
             val slots = listOf(
-                Slot(TxnType.EXPENSE, Icons.Default.ArrowDownward, tr("Expense", "Chi tiền"), Color(0xFFE66F5E), -88f, -64f),
-                Slot(TxnType.INCOME, Icons.Default.ArrowUpward, tr("Income", "Thu tiền"), Color(0xFF5E9A4C), 0f, -108f),
-                Slot(TxnType.TRANSFER, Icons.Default.SwapHoriz, tr("Transfer", "Chuyển ví"), Color(0xFFE09A3E), 88f, -64f),
+                Slot(TxnType.EXPENSE, Icons.Default.ArrowDownward, tr("Expense", "Chi tiền"), Color(0xFFFF8A7A), -157f),
+                Slot(TxnType.INCOME, Icons.Default.ArrowUpward, tr("Income", "Thu tiền"), Color(0xFF7FD08A), -112f),
+                Slot(TxnType.TRANSFER, Icons.Default.SwapHoriz, tr("Transfer", "Chuyển ví"), Color(0xFFFFC066), -68f),
+                Slot(null, Icons.Default.Mic, tr("Speak", "Nói"), Color(0xFFB59CFF), -23f),
             )
+            val calm = com.sothuchi.app.ui.motion.LocalReduceMotion.current
+            val drift = androidx.compose.animation.core.rememberInfiniteTransition(label = "drift")
             slots.forEachIndexed { i, s ->
                 var armed by remember { mutableStateOf(false) }
-                LaunchedEffect(open) { if (open) delay(i * 40L); armed = open }
+                LaunchedEffect(open) { if (open) delay(i * 60L); armed = open }
                 val t by animateFloatAsState(
                     if (armed) 1f else 0f,
                     spring(dampingRatio = 0.58f, stiffness = Spring.StiffnessMediumLow), label = "fan$i",
                 )
+                val bob by drift.animateFloat(
+                    -1f, 1f,
+                    androidx.compose.animation.core.infiniteRepeatable(
+                        androidx.compose.animation.core.tween(4500, delayMillis = i * 500, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                        androidx.compose.animation.core.RepeatMode.Reverse,
+                    ),
+                    label = "bob$i",
+                )
+                // Out from the button along its angle, sweeping in a little from the side as it opens.
+                val angle = Math.toRadians((s.degrees - (1f - t) * 50f).toDouble())
+                val radius = 116f * t
+                val x = (kotlin.math.cos(angle) * radius).toFloat()
+                val y = (kotlin.math.sin(angle) * radius).toFloat() - 38f * t + if (calm) 0f else bob * 4f
                 Column(
                     Modifier.wrapContentSize(Alignment.Center, unbounded = true)
-                        // The label hangs under the button, so lift the pair until the button is centred on its spot.
-                        .offset(x = (s.x * t).dp, y = (s.y * t - 14f).dp)
+                        // The label sits above the bubble, so lift the pair until the bubble is centred on its spot.
+                        .offset(x = x.dp, y = (y - 14f).dp)
                         .graphicsLayer { scaleX = t; scaleY = t; alpha = min(1f, t * 1.5f) },
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(
-                        Modifier.size(56.dp).bounceClick(shape = CircleShape) { onPick(s.type) }.background(s.color),
-                        contentAlignment = Alignment.Center,
-                    ) { Icon(s.icon, s.label, Modifier.size(28.dp), tint = Color.White) }
                     Text(
-                        s.label, Modifier.padding(top = 4.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface)
-                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                        s.label, Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.30f))
+                            .padding(horizontal = 10.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, color = Color.White,
                     )
+                    Box(
+                        Modifier.size(64.dp).bounceClick(shape = CircleShape) { if (s.type == null) onVoice() else onPick(s.type) }.drawBehind { glassBubble(s.color) },
+                        contentAlignment = Alignment.Center,
+                    ) { Icon(s.icon, s.label, Modifier.size(30.dp), tint = Color.White) }
                 }
             }
         }
     }
+}
+
+/** A glass bubble: clear in the middle, tinted and brighter at the rim, with a highlight on top and a soft glow below. */
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.glassBubble(tint: Color) {
+    val r = size.minDimension / 2f
+    val c = center
+    // A soft coloured glow under it.
+    drawCircle(tint.copy(alpha = 0.35f), r * 1.25f, c.copy(y = c.y + r * 0.12f), blendMode = androidx.compose.ui.graphics.BlendMode.Plus)
+    drawCircle(
+        androidx.compose.ui.graphics.Brush.radialGradient(
+            listOf(tint.copy(alpha = 0.30f), tint.copy(alpha = 0.50f), tint.copy(alpha = 0.80f)),
+            center = c, radius = r,
+        ),
+        r, c,
+    )
+    // The rim catches light at the top left and bottom right.
+    drawCircle(
+        androidx.compose.ui.graphics.Brush.linearGradient(
+            listOf(Color.White.copy(alpha = 0.95f), Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.7f)),
+            start = Offset(0f, 0f), end = Offset(size.width, size.height),
+        ),
+        r - 1.5.dp.toPx(), c, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()),
+    )
+    // The highlight.
+    drawOval(Color.White.copy(alpha = 0.75f), Offset(c.x - r * 0.62f, c.y - r * 0.78f), androidx.compose.ui.geometry.Size(r * 0.7f, r * 0.34f))
+    drawArc(
+        Color.White.copy(alpha = 0.45f), 20f, 50f, false, Offset(c.x - r * 0.72f, c.y - r * 0.72f),
+        androidx.compose.ui.geometry.Size(r * 1.44f, r * 1.44f), style = androidx.compose.ui.graphics.drawscope.Stroke(3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round),
+    )
 }

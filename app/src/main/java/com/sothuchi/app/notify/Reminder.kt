@@ -26,10 +26,12 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import com.sothuchi.app.l10n.L10n
 
 /** Evening nudge to write down the day's spending. Skipped on days something was already recorded. */
 class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
+        L10n.init(applicationContext)
         val s = Prefs(applicationContext).settings.value
         if (!s.reminderOn) return Result.success()
         Reminder.scheduleNext(applicationContext, s)
@@ -37,8 +39,8 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         if (AppDatabase.get(applicationContext).dao().txnsCreatedSince(startOfDay) > 0) return Result.success()
         Reminder.notify(
             applicationContext,
-            if (s.vi) "Hôm nay bạn tiêu gì?" else "What did you spend today?",
-            if (s.vi) "Ghi lại chỉ mất vài giây, cuối tháng sẽ biết tiền đi đâu." else "Takes a few seconds, and at month end you'll know where it went.",
+            L10n.pick(s.lang, "What did you spend today?", "Hôm nay bạn tiêu gì?"),
+            L10n.pick(s.lang, "Takes a few seconds, and at month end you'll know where it went.", "Ghi lại chỉ mất vài giây, cuối tháng sẽ biết tiền đi đâu."),
         )
         return Result.success()
     }
@@ -82,7 +84,7 @@ object Reminder {
         ) return false
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
         val nm = context.getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(CHANNEL, if (Prefs(context).settings.value.vi) "Nhắc ghi chép" else "Daily reminder", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, L10n.pick(Prefs(context).settings.value.lang, "Daily reminder", "Nhắc ghi chép"), NotificationManager.IMPORTANCE_DEFAULT))
         if (nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val open = PendingIntent.getActivity(
             context, 0,

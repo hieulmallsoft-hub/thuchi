@@ -24,6 +24,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +55,7 @@ import com.sothuchi.app.ui.LocalVi
 import com.sothuchi.app.ui.components.BackTopBar
 import com.sothuchi.app.ui.components.HeroCard
 import com.sothuchi.app.ui.components.softCard
+import com.sothuchi.app.ui.fx.ScratchReveal
 import com.sothuchi.app.ui.mascot.CatMascot
 import com.sothuchi.app.ui.mascot.CatMood
 import com.sothuchi.app.ui.tr
@@ -74,7 +76,7 @@ fun syncStatus(state: SyncState): String {
         state.problem == SyncProblem.TOO_BIG -> tr("Not synced: too much data for one account", "Chưa đồng bộ: dữ liệu quá lớn")
         state.problem == SyncProblem.BAD_DATA -> tr("Not synced: update the app to read the account's data", "Chưa đồng bộ: hãy cập nhật app để đọc dữ liệu tài khoản")
         state.syncedAt > 0 -> tr("Synced at ", "Đã đồng bộ lúc ") +
-            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, if (vi) Locale.forLanguageTag("vi") else Locale.ENGLISH)
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT, com.sothuchi.app.l10n.L10n.locale)
                 .format(Date(state.syncedAt))
         else -> tr("Not synced yet", "Chưa đồng bộ")
     }
@@ -102,7 +104,7 @@ fun AccountScreen(cloud: Cloud, state: SyncState, onSyncNow: () -> Unit, onDelet
                         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                account == null -> SignInForm(cloud)
+                account == null -> ScratchReveal { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { SignInForm(cloud) } }
                 else -> SignedIn(cloud, account, state, onSyncNow, onDelete)
             }
         }
@@ -185,10 +187,17 @@ private fun Message(request: Request) {
 
 /** A password box with an eye to check what was typed. */
 @Composable
-private fun PasswordField(value: String, onChange: (String) -> Unit, label: String, last: Boolean = true, onDone: () -> Unit = {}) {
+private fun PasswordField(
+    value: String, onChange: (String) -> Unit, label: String, last: Boolean = true, onDone: () -> Unit = {},
+    /** Tells the cat when to cover its eyes: this box has focus and the password is hidden. */
+    onCover: (Boolean) -> Unit = {},
+) {
     var visible by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(focused, visible) { onCover(focused && !visible) }
+    DisposableEffect(Unit) { onDispose { onCover(false) } }
     OutlinedTextField(
-        value, { onChange(it.take(100)) }, Modifier.fillMaxWidth(), label = { Text(label) }, singleLine = true,
+        value, { onChange(it.take(100)) }, Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }, label = { Text(label) }, singleLine = true,
         shape = MaterialTheme.shapes.medium,
         visualTransformation = if (visible) VisualTransformation.None else PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = if (last) ImeAction.Done else ImeAction.Next),
@@ -236,7 +245,13 @@ private fun SignInForm(cloud: Cloud) {
         else request.run { if (creating) cloud.register(address, password) else cloud.signIn(address, password) }
     }
 
-    CatMascot(CatMood.HELLO, Modifier.fillMaxWidth().wrapContentWidth().width(132.dp))
+    // The cat shields its eyes while a password is typed (a different box may take over, so each reports on its own).
+    var coverA by remember { mutableStateOf(false) }
+    var coverB by remember { mutableStateOf(false) }
+    val cover = androidx.compose.animation.core.animateFloatAsState(
+        if (coverA || coverB) 1f else 0f, androidx.compose.animation.core.spring(dampingRatio = 0.7f, stiffness = 380f), label = "cover",
+    )
+    CatMascot(CatMood.HELLO, Modifier.fillMaxWidth().wrapContentWidth().width(132.dp), adjust = { it.copy(cover = cover.value) })
     Text(
         tr("Sign in to keep your data when you change phones. The app works without it.", "Đăng nhập để không mất dữ liệu khi đổi máy. Không đăng nhập vẫn dùng app bình thường."),
         Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
@@ -267,8 +282,8 @@ private fun SignInForm(cloud: Cloud) {
         shape = MaterialTheme.shapes.medium,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
     )
-    PasswordField(password, { edited { password = it } }, tr("Password", "Mật khẩu"), last = !creating, onDone = ::submit)
-    if (creating) PasswordField(again, { edited { again = it } }, tr("Password again", "Nhập lại mật khẩu"), onDone = ::submit)
+    PasswordField(password, { edited { password = it } }, tr("Password", "Mật khẩu"), last = !creating, onDone = ::submit, onCover = { coverA = it })
+    if (creating) PasswordField(again, { edited { again = it } }, tr("Password again", "Nhập lại mật khẩu"), onDone = ::submit, onCover = { coverB = it })
     Message(request)
     Button(onClick = ::submit, enabled = !request.busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
         if (request.busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
