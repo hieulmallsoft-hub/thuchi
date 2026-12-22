@@ -27,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -47,6 +48,7 @@ import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.sothuchi.app.cloud.Account
 import com.sothuchi.app.cloud.Cloud
 import com.sothuchi.app.cloud.SyncProblem
+import com.sothuchi.app.R
 import com.sothuchi.app.cloud.SyncState
 import com.sothuchi.app.domain.PasswordProblem
 import com.sothuchi.app.domain.initialOf
@@ -54,6 +56,7 @@ import com.sothuchi.app.domain.passwordProblem
 import com.sothuchi.app.ui.LocalVi
 import com.sothuchi.app.ui.components.BackTopBar
 import com.sothuchi.app.ui.components.HeroCard
+import com.sothuchi.app.ui.components.SocialSignIn
 import com.sothuchi.app.ui.components.softCard
 import com.sothuchi.app.ui.fx.ScratchReveal
 import com.sothuchi.app.ui.mascot.CatMascot
@@ -257,48 +260,56 @@ private fun SignInForm(cloud: Cloud) {
         Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
         style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    // The email form, used alone or under the Google button.
+    val emailForm: @Composable () -> Unit = {
+        OutlinedTextField(
+            email, { edited { email = it.take(100) } }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true,
+            shape = MaterialTheme.shapes.medium,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+        )
+        PasswordField(password, { edited { password = it } }, tr("Password", "Mật khẩu"), last = !creating, onDone = ::submit, onCover = { coverA = it })
+        if (creating) PasswordField(again, { edited { again = it } }, tr("Password again", "Nhập lại mật khẩu"), onDone = ::submit, onCover = { coverB = it })
+        Message(request)
+        Button(onClick = ::submit, enabled = !request.busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+            if (request.busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            else Text(if (creating) tr("Create account", "Tạo tài khoản") else tr("Sign in", "Đăng nhập"))
+        }
+        TextButton(onClick = { edited { creating = !creating; again = "" } }, Modifier.fillMaxWidth()) {
+            Text(if (creating) tr("I already have an account", "Tôi đã có tài khoản") else tr("Create a new account", "Tạo tài khoản mới"))
+        }
+        if (!creating) TextButton(
+            onClick = {
+                val address = email.trim()
+                if (address.isEmpty()) request.fail(msgEmail) else request.run(msgReset) { cloud.resetPassword(address) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(tr("Forgot password?", "Quên mật khẩu?")) }
+    }
     if (cloud.googleReady(context)) {
-        OutlinedButton(
-            onClick = { request.run { cloud.signInWithGoogle(context as Activity) } },
-            enabled = !request.busy, modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text(tr("Continue with Google", "Tiếp tục với Google")) }
-        Text(
-            tr("or with email", "hoặc dùng email"), Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        SocialSignIn(
+            label = tr("Continue with Google", "Tiếp tục với Google"),
+            logo = painterResource(R.drawable.ic_google_logo),
+            busy = request.busy,
+            orText = tr("or with email", "hoặc dùng email"),
+            onPick = { request.run { cloud.signInWithGoogle(context as Activity) } },
+            onUseAnother = { request.clear() },
+            message = { Message(request) },
+            email = emailForm,
         )
-    } else if (com.sothuchi.app.BuildConfig.DEBUG) {
-        // For whoever builds the app: say why there is no Google button instead of leaving it out silently.
-        Text(
-            tr(
-                "Google sign-in is off in this build: add the SHA-1, turn on Google in Firebase, then download google-services.json again (see FIREBASE.md).",
-                "Đăng nhập Google chưa bật ở bản này: thêm SHA-1, bật Google trong Firebase rồi tải lại google-services.json (xem FIREBASE.md).",
-            ),
-            Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-        )
+    } else {
+        if (com.sothuchi.app.BuildConfig.DEBUG) {
+            // For whoever builds the app: say why there is no Google button instead of leaving it out silently.
+            Text(
+                tr(
+                    "Google sign-in is off in this build: add the SHA-1, turn on Google in Firebase, then download google-services.json again (see FIREBASE.md).",
+                    "Đăng nhập Google chưa bật ở bản này: thêm SHA-1, bật Google trong Firebase rồi tải lại google-services.json (xem FIREBASE.md).",
+                ),
+                Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
+            )
+        }
+        emailForm()
     }
-    OutlinedTextField(
-        email, { edited { email = it.take(100) } }, Modifier.fillMaxWidth(), label = { Text("Email") }, singleLine = true,
-        shape = MaterialTheme.shapes.medium,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-    )
-    PasswordField(password, { edited { password = it } }, tr("Password", "Mật khẩu"), last = !creating, onDone = ::submit, onCover = { coverA = it })
-    if (creating) PasswordField(again, { edited { again = it } }, tr("Password again", "Nhập lại mật khẩu"), onDone = ::submit, onCover = { coverB = it })
-    Message(request)
-    Button(onClick = ::submit, enabled = !request.busy, modifier = Modifier.fillMaxWidth().height(52.dp)) {
-        if (request.busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-        else Text(if (creating) tr("Create account", "Tạo tài khoản") else tr("Sign in", "Đăng nhập"))
-    }
-    TextButton(onClick = { edited { creating = !creating; again = "" } }, Modifier.fillMaxWidth()) {
-        Text(if (creating) tr("I already have an account", "Tôi đã có tài khoản") else tr("Create a new account", "Tạo tài khoản mới"))
-    }
-    if (!creating) TextButton(
-        onClick = {
-            val address = email.trim()
-            if (address.isEmpty()) request.fail(msgEmail) else request.run(msgReset) { cloud.resetPassword(address) }
-        },
-        modifier = Modifier.fillMaxWidth(),
-    ) { Text(tr("Forgot password?", "Quên mật khẩu?")) }
 }
 
 private enum class AccountDialog { NAME, PASSWORD, SIGN_OUT, DELETE }
