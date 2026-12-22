@@ -174,10 +174,12 @@ fun HomeScreen(
                 CatHeader(mascot, total, percentChange(month.expense, prevSoFar), hideAmounts, fmt, onToggleHide, balanceModifier, look, catCentre, scrolled)
                 Spacer(Modifier.height(14.dp))
                 Row(Modifier.appear(2).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    QuickAction(Icons.Outlined.AccountBalanceWallet, tr("Expense", "Chi tiêu"), Color(0xFFE66F5E)) { onNew(TxnType.EXPENSE) }
-                    QuickAction(Icons.Default.AddCircle, tr("Income", "Thu tiền"), Color(0xFF7FA568)) { onNew(TxnType.INCOME) }
-                    QuickAction(Icons.Default.SwapHoriz, tr("Transfer", "Chuyển ví"), Color(0xFFE09A3E)) { onNew(TxnType.TRANSFER) }
-                    QuickAction(Icons.Outlined.GridView, tr("Categories", "Danh mục"), Color(0xFF9A78B8), onClick = onCategories)
+                    BigAction(Icons.Outlined.AccountBalanceWallet, tr("Add expense", "Ghi chi tiêu"), Color(0xFFE66F5E), Modifier.weight(1f)) { onNew(TxnType.EXPENSE) }
+                    BigAction(Icons.Default.AddCircle, tr("Add income", "Ghi thu tiền"), Color(0xFF7FA568), Modifier.weight(1f)) { onNew(TxnType.INCOME) }
+                    Column(Modifier.width(92.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SmallAction(Icons.Default.SwapHoriz, tr("Transfer", "Chuyển ví"), Color(0xFFE09A3E), Modifier.weight(1f)) { onNew(TxnType.TRANSFER) }
+                        SmallAction(Icons.Outlined.GridView, tr("Categories", "Danh mục"), Color(0xFF9A78B8), Modifier.weight(1f), onCategories)
+                    }
                 }
             }
         }
@@ -223,20 +225,25 @@ fun HomeScreen(
             }
         }
 
-        // Wallets, one quiet list
+        // Wallets as tiles, two to a row
         item {
             SectionCard(Modifier.padding(horizontal = 20.dp).appear(4), padding = 16.dp) {
                 SectionTitle(tr("Wallets", "Ví của bạn"), tr("Manage", "Quản lý"), onWallets)
-                data.wallets.filter { !it.archived }.forEach { w ->
-                    Row(
-                        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClick = onWallets).padding(vertical = 9.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconBubble(w.icon, 38.dp, w.color)
-                        Spacer(Modifier.width(14.dp))
-                        Text(w.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Spacer(Modifier.width(8.dp))
-                        AnimatedAmount(ownBal[w.id] ?: 0, { v: Long -> formatMoney(v, vi, code = ownCur[w.id] ?: cur) }, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, hidden = hideAmounts, memoryKey = "wallet${w.id}")
+                data.wallets.filter { !it.archived }.chunked(2).forEach { pair ->
+                    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        pair.forEach { w ->
+                            Column(
+                                Modifier.weight(1f).clip(MaterialTheme.shapes.medium).clickable(onClick = onWallets)
+                                    .background(Color(w.color).copy(alpha = if (LocalDark.current) 0.25f else 0.14f))
+                                    .padding(14.dp),
+                            ) {
+                                Text(w.icon, fontSize = 22.sp)
+                                Spacer(Modifier.height(6.dp))
+                                Text(w.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                AnimatedAmount(ownBal[w.id] ?: 0, { v: Long -> formatMoney(v, vi, code = ownCur[w.id] ?: cur) }, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, hidden = hideAmounts, memoryKey = "wallet${w.id}")
+                            }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
             }
@@ -457,18 +464,30 @@ private fun FlowStat(label: String, amount: Long, icon: ImageVector, color: Colo
     }
 }
 
-/** A tinted tile with an icon and its name. */
+/** A big, solid button for the two things you do most: write an expense or an income. */
 @Composable
-private fun RowScope.QuickAction(icon: ImageVector, label: String, color: Color, onClick: () -> Unit) {
-    val shape = MaterialTheme.shapes.medium
+private fun BigAction(icon: ImageVector, label: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        Modifier.weight(1f).fillMaxHeight().bounceClick(shape = shape, onClick = onClick)
-            .background(color.copy(alpha = if (LocalDark.current) 0.22f else 0.13f))
-            .heightIn(min = 82.dp).padding(horizontal = 2.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier.fillMaxHeight().bounceClick(shape = MaterialTheme.shapes.medium, onClick = onClick)
+            .background(color).heightIn(min = 110.dp).padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Icon(icon, null, Modifier.size(30.dp), tint = color)
-        Spacer(Modifier.height(8.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+        Icon(icon, null, Modifier.size(30.dp), tint = Color.White)
+        Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 2)
+    }
+}
+
+/** A smaller tinted button for the less-used actions. */
+@Composable
+private fun SmallAction(icon: ImageVector, label: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.bounceClick(shape = MaterialTheme.shapes.medium, onClick = onClick)
+            .background(color.copy(alpha = if (LocalDark.current) 0.22f else 0.13f))
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(icon, null, Modifier.size(22.dp), tint = color)
+        Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 2, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
     }
 }
