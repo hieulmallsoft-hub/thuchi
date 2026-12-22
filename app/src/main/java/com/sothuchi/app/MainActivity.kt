@@ -162,6 +162,8 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         com.google.android.gms.ads.MobileAds.initialize(this)
+        // Asks for consent where the law needs it, before any ad is loaded.
+        com.sothuchi.app.ads.AdConsent.gather(this) {}
         // Rotating or switching theme recreates the activity: keep the unlocked state instead of asking again.
         // A restore long after the save (the process was killed in the background) locks again.
         val savedAt = savedInstanceState?.getLong(KEY_SAVED_AT, 0L) ?: 0L
@@ -248,7 +250,7 @@ class MainActivity : FragmentActivity() {
         })
         prompt.authenticate(
             BiometricPrompt.PromptInfo.Builder()
-                .setTitle(com.sothuchi.app.l10n.L10n.pick(vm.settings.value.lang, "Unlock Money Note", "Mở khóa Sổ Thu Chi"))
+                .setTitle(com.sothuchi.app.l10n.L10n.pick(vm.settings.value.lang, "Unlock Mewney", "Mở khóa Mewney"))
                 .setAllowedAuthenticators(BIOMETRIC_WEAK or DEVICE_CREDENTIAL)
                 .build(),
         )
@@ -264,7 +266,7 @@ class MainActivity : FragmentActivity() {
                 )
                 Text("🔒", fontSize = 56.sp, modifier = Modifier.graphicsLayer { scaleX = pulse; scaleY = pulse })
                 Spacer(Modifier.height(12.dp))
-                Text(tr("Money Note is locked", "Sổ Thu Chi đang khóa"), style = MaterialTheme.typography.titleMedium)
+                Text(tr("Mewney is locked", "Mewney đang khóa"), style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(20.dp))
                 Button(onClick = onUnlock) { Icon(Icons.Default.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text(tr("Unlock", "Mở khóa")) }
             }
@@ -468,6 +470,10 @@ class MainActivity : FragmentActivity() {
                                 restore = vm::restore, deleteAll = vm::deleteAll,
                                 openWallets = { nav.open(R_.WALLETS) }, openCategories = { nav.open(R_.CATEGORIES) },
                                 openBudgets = { nav.open(R_.BUDGETS) }, openGifts = { nav.open(R_.GIFTS) }, openAccount = { nav.open(R_.ACCOUNT) },
+                                adChoices = if (com.sothuchi.app.ads.AdConsent.privacyOptionsRequired(this@MainActivity)) ({ com.sothuchi.app.ads.AdConsent.showPrivacyOptions(this@MainActivity) }) else null,
+                                openPrivacyPolicy = {
+                                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(com.sothuchi.app.ui.screens.PRIVACY_POLICY_URL)))
+                                },
                                 switchCurrency = vm::switchCurrency, undoConversion = vm::undoConversion,
                                 relabel = vm::relabelDefaults,
                             ),
@@ -579,18 +585,23 @@ class MainActivity : FragmentActivity() {
                 onWatch = {
                     voiceAd = false
                     val account = vm.voiceAccount.value
-                    com.sothuchi.app.ads.RewardedVoice.load(this@MainActivity) { ready ->
-                        if (!ready) {
+                    // Asks for consent first where the law needs it, then loads the ad only if ads may be requested.
+                    com.sothuchi.app.ads.AdConsent.gather(this@MainActivity) {
+                        if (!com.sothuchi.app.ads.AdConsent.canRequestAds(this@MainActivity)) {
                             android.widget.Toast.makeText(this@MainActivity, voiceNoAd, android.widget.Toast.LENGTH_SHORT).show()
-                        } else {
-                            com.sothuchi.app.ads.RewardedVoice.show(
-                                this@MainActivity,
-                                onEarned = {
-                                    vm.voiceQuota.addBonus(account)
-                                    if (vm.voiceQuota.spend(account)) nav.open(R_.VOICE)
-                                },
-                                onFailed = { android.widget.Toast.makeText(this@MainActivity, voiceNoAd, android.widget.Toast.LENGTH_SHORT).show() },
-                            )
+                        } else com.sothuchi.app.ads.RewardedVoice.load(this@MainActivity) { ready ->
+                            if (!ready) {
+                                android.widget.Toast.makeText(this@MainActivity, voiceNoAd, android.widget.Toast.LENGTH_SHORT).show()
+                            } else {
+                                com.sothuchi.app.ads.RewardedVoice.show(
+                                    this@MainActivity,
+                                    onEarned = {
+                                        vm.voiceQuota.addBonus(account)
+                                        if (vm.voiceQuota.spend(account)) nav.open(R_.VOICE)
+                                    },
+                                    onFailed = { android.widget.Toast.makeText(this@MainActivity, voiceNoAd, android.widget.Toast.LENGTH_SHORT).show() },
+                                )
+                            }
                         }
                     }
                 },

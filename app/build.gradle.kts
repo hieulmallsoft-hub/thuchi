@@ -103,6 +103,7 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.coroutines.play.services)
     implementation(libs.play.services.ads)
+    implementation(libs.user.messaging.platform)
     testImplementation(libs.junit)
     testImplementation("org.json:json:20240303")
     debugImplementation(libs.androidx.ui.tooling)

@@ -180,7 +180,7 @@ fun PinLockScreen(pinHash: String, onUnlocked: () -> Unit, onSystem: (() -> Unit
                 Icon(Icons.Default.Lock, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onSurface)
             }
             Spacer(Modifier.height(10.dp))
-            Text(tr("Money Note is locked", "Sổ Thu Chi đang khóa"), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(tr("Mewney is locked", "Mewney đang khóa"), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
             Text(
                 when {
                     wait > 0 -> tr("Too many wrong tries. Wait ", "Sai quá nhiều lần. Đợi ") + "$wait" + tr(" s", " giây")

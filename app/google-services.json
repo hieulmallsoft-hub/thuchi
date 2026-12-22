@@ -44,6 +44,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "990918284398-npvdregjvpar5pjlajgk6n0s8rtfm5eg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.sothuchi.app",
+            "certificate_hash": "98414ee33cc23f41401b5c1aa4aed3f343e06b40"
+          }
+        },
+        {
           "client_id": "990918284398-o5kpg8tpad4g5srpspm9cfns27ktivgv.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {

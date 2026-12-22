@@ -54,6 +54,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
+/** Where the privacy policy is published (GitHub Pages of the repository). */
+const val PRIVACY_POLICY_URL = "https://hieulmallsoft-hub.github.io/thuchi/privacy-policy.html"
+
 class SettingsActions(
     val update: ((Settings) -> Settings) -> Unit,
     val backupJson: () -> String,
@@ -65,6 +68,10 @@ class SettingsActions(
     val openBudgets: () -> Unit,
     val openGifts: () -> Unit,
     val openAccount: () -> Unit,
+    /** Opens the form where the person changes ad choices. Null when Google does not require it here. */
+    val adChoices: (() -> Unit)? = null,
+    /** Opens the privacy policy in the browser. */
+    val openPrivacyPolicy: () -> Unit = {},
     /** Renames starter wallets and categories that still have their default names to [lang]. */
     val relabel: (String) -> Unit,
     /** Changes the main currency; with convert=true also rewrites the saved amounts. False when the rates are missing. */
@@ -176,6 +183,8 @@ fun SettingsScreen(settings: Settings, snack: SnackbarHostState, sync: SyncState
         }
 
         Group(tr("General", "Chung")) {
+            Item(Icons.Outlined.PrivacyTip, tr("Privacy policy", "Chính sách quyền riêng tư"), onClick = actions.openPrivacyPolicy)
+            actions.adChoices?.let { Item(Icons.Outlined.PrivacyTip, tr("Ad choices", "Lựa chọn quảng cáo"), onClick = it) }
             Item(Icons.Outlined.Language, tr("Language", "Ngôn ngữ"), if (settings.language == LangPref.SYSTEM) tr("Phone setting", "Theo điện thoại") else langName(settings.language)) { langDialog = true }
             Item(Icons.Outlined.DarkMode, tr("Theme", "Giao diện"), when (settings.theme) {
                 ThemePref.SYSTEM -> tr("Phone setting", "Theo điện thoại"); ThemePref.LIGHT -> tr("Light", "Sáng"); ThemePref.DARK -> tr("Dark", "Tối")
