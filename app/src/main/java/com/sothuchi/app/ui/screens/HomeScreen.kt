@@ -250,8 +250,8 @@ fun HomeScreen(
                 }
                 if (data.txns.isEmpty()) {
                     EmptyState("✍️", tr("Tap + to record your first expense. It only takes a few seconds.", "Bấm + để ghi khoản chi đầu tiên. Chỉ mất vài giây thôi."), yarn = true)
-                } else data.txns.take(6).forEachIndexed { i, t ->
-                    Box(Modifier.appear(7 + i, distance = 16f)) { TxnRow(t, cats, wallets, hideAmounts) { onOpenTxn(t) } }
+                } else Box(Modifier.appear(7, distance = 16f)) {
+                    DayTimeline(data.txns.take(12), cats, wallets, hideAmounts, onOpenTxn)
                 }
             }
         }

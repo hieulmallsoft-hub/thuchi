@@ -142,27 +142,19 @@ fun HistoryScreen(
             )
         }
 
-        // One white card per day, with the day's net on the right.
+        // A timeline per day: the day's net in its header, then each entry with its time. Swipe still deletes.
         itemsIndexed(byDay.entries.toList(), key = { _, it -> "d${it.key}" }) { index, (day, items) ->
             Column(
                 Modifier.animateItem().then(if (intro) Modifier.appear(index, distance = 24f) else Modifier)
-                    .fillMaxWidth().softCard(MaterialTheme.shapes.medium).animateContentSize(Motion.settle())
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .fillMaxWidth().padding(bottom = 10.dp),
             ) {
-                val net = items.sumOf { if (it.type == TxnType.INCOME) it.amount else if (it.type == TxnType.EXPENSE) -it.amount else 0 }
-                Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(dayLabel(day, vi), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    if (net != 0L) Text(
-                        money(net, signed = true), style = MaterialTheme.typography.labelLarge,
-                        color = if (net > 0) Green else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                items.forEach { t ->
-                    key(t.id) {
-                        if (onDelete == null) TxnRow(t, cats, wallets) { onOpenTxn(t) }
-                        else SwipeToDelete({ onDelete(t) }) { TxnRow(t, cats, wallets) { onOpenTxn(t) } }
-                    }
-                }
+                TimelineDay(
+                    day, items, cats, wallets, hidden = false,
+                    onOpen = onOpenTxn,
+                    wrap = if (onDelete == null) null else { t, row ->
+                        key(t.id) { SwipeToDelete({ onDelete(t) }) { row() } }
+                    },
+                )
             }
         }
     }
