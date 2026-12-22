@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,6 +59,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.sothuchi.app.domain.parseVoice
 import com.sothuchi.app.l10n.L10n
 import com.sothuchi.app.ui.mascot.CatMascot
 import com.sothuchi.app.ui.mascot.CatMood
@@ -70,7 +72,7 @@ private enum class Phase { LISTENING, FAILED }
  * [onHeard] (the caller parses it and opens the entry form). [onTyping] opens the form empty.
  */
 @Composable
-fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> Unit) {
+fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> Unit, categoryNames: List<String> = emptyList()) {
     val context = LocalContext.current
     val available = remember { SpeechRecognizer.isRecognitionAvailable(context) }
     var granted by remember {
@@ -86,6 +88,10 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
     var failure by remember { mutableStateOf("") }
     var session by remember { mutableStateOf(0) }
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+    // The language the person SPEAKS, which is not always the language of the screens: a phone set to English
+    // still hears "ăn phở 50 nghìn" wrongly if it listens for English. Remembered between visits.
+    val prefs = remember { context.getSharedPreferences("voice", android.content.Context.MODE_PRIVATE) }
+    var spoken by remember { mutableStateOf(prefs.getString("lang", null) ?: if (L10n.code == "vi") "vi-VN" else L10n.locale.toLanguageTag()) }
     val heard by rememberUpdatedState(onHeard)
 
     val msgNoService = tr("This phone has no speech recognition", "Máy chưa có nhận dạng giọng nói")
@@ -102,7 +108,7 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
         if (phase != Phase.FAILED || failure != msgNoMic) { phase = Phase.FAILED; failure = msgNoMic }
     }
 
-    DisposableEffect(session, granted, available) {
+    DisposableEffect(session, granted, available, spoken) {
         if (!available || !granted) return@DisposableEffect onDispose { }
         val rec = SpeechRecognizer.createSpeechRecognizer(context)
         rec.setRecognitionListener(object : RecognitionListener {
@@ -123,7 +129,10 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
                 }
             }
             override fun onResults(results: Bundle?) {
-                val said = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
+                // The recognizer lists its guesses best first; take the first one that holds a sum (a number heard
+                // as a word in one guess and as digits in another), else simply the best.
+                val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }
+                val said = guesses.firstOrNull { parseVoice(it, emptyList()).amount > 0 } ?: guesses.firstOrNull()
                 if (!said.isNullOrBlank()) heard(said)
                 else { phase = Phase.FAILED; failure = msgNoMatch }
             }
@@ -137,9 +146,13 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
         rec.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, L10n.locale.toLanguageTag())
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE, spoken)
+                .putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, spoken)
                 .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1),
+                .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                // Words to expect (Android 13+; older versions ignore it): the person's category names and the
+                // words of a sum, so "cà phê" is not heard as "cà fê" and "nghìn" not as "nghỉ".
+                .putStringArrayListExtra(RecognizerIntent.EXTRA_BIASING_STRINGS, ArrayList(biasWords(spoken, categoryNames))),
         )
         recognizer = rec
         onDispose {
@@ -174,6 +187,16 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp, vertical = 4.dp),
         )
+
+        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("vi-VN" to "Tiếng Việt", "en-US" to "English").forEach { (tag, label) ->
+                FilterChip(
+                    selected = spoken.substringBefore('-') == tag.substringBefore('-'),
+                    onClick = { if (spoken != tag) { spoken = tag; prefs.edit().putString("lang", tag).apply() } },
+                    label = { Text(label) },
+                )
+            }
+        }
 
         Spacer(Modifier.weight(1f))
 
@@ -239,4 +262,14 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
             }
         }
     }
+}
+
+/** Words the recogniser should lean towards while listening in [lang]: category names plus the words of a sum. */
+private fun biasWords(lang: String, categoryNames: List<String>): List<String> {
+    val common = if (lang.startsWith("vi")) {
+        listOf("nghìn", "ngàn", "triệu", "trăm", "mươi", "rưỡi", "đồng", "ăn phở", "ăn trưa", "ăn sáng", "cà phê", "tiền chợ", "đổ xăng", "tiền nhà", "tiền điện", "lương", "thưởng")
+    } else {
+        listOf("thousand", "million", "hundred", "lunch", "dinner", "coffee", "groceries", "rent", "salary", "bonus")
+    }
+    return (categoryNames.filter { it.isNotBlank() } + common).distinct().take(100)
 }

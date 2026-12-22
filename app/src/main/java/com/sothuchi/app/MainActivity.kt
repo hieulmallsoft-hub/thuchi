@@ -14,6 +14,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import com.sothuchi.app.ui.components.AddFan
 import androidx.compose.ui.platform.LocalContext
 import com.sothuchi.app.data.AchievementStore
+import com.sothuchi.app.data.Wallpaper
 import com.sothuchi.app.domain.Achievement
 import com.sothuchi.app.domain.earned
 import com.sothuchi.app.ui.voice.VoiceScreen
@@ -166,6 +167,7 @@ class MainActivity : FragmentActivity() {
         val recent = savedAt in 1..now && now - savedAt <= RELOCK_AFTER_MS
         locked = vm.settings.value.lockOn && !(recent && savedInstanceState?.getBoolean(KEY_LOCKED, true) == false)
         if (savedInstanceState == null) handle(intent)
+        Wallpaper.load(this)
         setContent {
             val settings by vm.settings.collectAsStateWithLifecycle()
             // Before anything is drawn: dates, separators and symbols follow the language.
@@ -173,7 +175,9 @@ class MainActivity : FragmentActivity() {
             CompositionLocalProvider(
                 LocalVi provides settings.vi, com.sothuchi.app.ui.LocalLang provides settings.lang, com.sothuchi.app.ui.LocalCurrency provides settings.currency, LocalHideAmounts provides settings.hideAmounts, LocalReduceMotion provides rememberReduceMotion(),
             ) {
-                AppTheme(settings.theme) {
+                AppTheme(settings.theme, wallpaper = com.sothuchi.app.data.Wallpaper.active) {
+                    // Behind everything: the chosen wallpaper (nothing when there is none).
+                    com.sothuchi.app.ui.components.WallpaperLayer(LocalDark.current)
                     // Status and navigation bar icons follow the app's theme, not only the phone's.
                     val dark = LocalDark.current
                     LaunchedEffect(dark) {
@@ -317,6 +321,14 @@ class MainActivity : FragmentActivity() {
             unlockedIds = achievements.unlocked()
             if (celebrateIt && celebrate == null) celebrate = fresh.first()
         }
+        // Bill photos whose entry no longer exists are removed once, at the start (never while an entry is being made).
+        var pruned by remember { mutableStateOf(false) }
+        LaunchedEffect(txnsNow) {
+            val list = txnsNow ?: return@LaunchedEffect
+            if (pruned) return@LaunchedEffect
+            pruned = true
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.sothuchi.app.data.PhotoStore.prune(context, list.map { it.createdAt }.toSet()) }
+        }
         var pawTaps by remember { mutableIntStateOf(0) }
         LaunchedEffect(fan) { if (fan && !calm) pawTaps++ }
         val msgDeleted = tr("Entry deleted", "Đã xóa ghi chép")
@@ -372,8 +384,9 @@ class MainActivity : FragmentActivity() {
                 // slide in softly from the right while the old one drifts left; a new entry rises from the bottom like a
                 // sheet while the screen under it recedes. Going back runs the same moves in reverse, which is what
                 // the system's back gesture scrubs through.
+                // With a wallpaper the screens are see-through, so every change is a plain fade instead of a slide.
                 enterTransition = {
-                    when {
+                    if (Wallpaper.active) fadeIn(tween(Motion.STANDARD, Motion.FADE_OUT)) else when {
                         isTab(targetState) && isTab(initialState) ->
                             fadeIn(tween(Motion.STANDARD - Motion.FADE_OUT, Motion.FADE_OUT, Motion.Decelerate)) +
                                 scaleIn(tween(Motion.STANDARD - Motion.FADE_OUT, Motion.FADE_OUT, Motion.Decelerate), initialScale = 0.96f)
@@ -382,14 +395,14 @@ class MainActivity : FragmentActivity() {
                     }
                 },
                 exitTransition = {
-                    when {
+                    if (Wallpaper.active) fadeOut(tween(Motion.FADE_OUT)) else when {
                         isTab(targetState) && isTab(initialState) -> fadeOut(tween(Motion.FADE_OUT, easing = Motion.Accelerate))
                         target(targetState) == R_.ADD -> fadeOut(Motion.leave(Motion.SHEET), targetAlpha = 0.5f) + scaleOut(Motion.leave(Motion.SHEET), targetScale = 0.95f)
                         else -> slideOutHorizontally(Motion.leave()) { -it / 6 } + fadeOut(Motion.leave(), targetAlpha = 0.4f)
                     }
                 },
                 popEnterTransition = {
-                    when {
+                    if (Wallpaper.active) fadeIn(tween(Motion.STANDARD, Motion.FADE_OUT)) else when {
                         isTab(targetState) && isTab(initialState) ->
                             fadeIn(tween(Motion.STANDARD - Motion.FADE_OUT, Motion.FADE_OUT, Motion.Decelerate)) +
                                 scaleIn(tween(Motion.STANDARD - Motion.FADE_OUT, Motion.FADE_OUT, Motion.Decelerate), initialScale = 0.96f)
@@ -398,7 +411,7 @@ class MainActivity : FragmentActivity() {
                     }
                 },
                 popExitTransition = {
-                    when {
+                    if (Wallpaper.active) fadeOut(tween(Motion.FADE_OUT)) else when {
                         isTab(targetState) && isTab(initialState) -> fadeOut(tween(Motion.FADE_OUT, easing = Motion.Accelerate))
                         target(initialState) == R_.ADD -> slideOutVertically(Motion.leave(Motion.SHEET)) { it }
                         else -> slideOutHorizontally(Motion.leave()) { it / 4 } + fadeOut(Motion.leave())
@@ -515,6 +528,7 @@ class MainActivity : FragmentActivity() {
                         },
                         onTyping = { nav.navigate(R_.ADD) { popUpTo(R_.VOICE) { inclusive = true } } },
                         onBack = { nav.back(e) },
+                        categoryNames = snapshot.categories.filter { !it.archived }.map { it.name },
                     )
                 }
                 composable(R_.WALLETS) { e ->

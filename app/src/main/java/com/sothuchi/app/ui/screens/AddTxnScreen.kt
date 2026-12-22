@@ -40,6 +40,10 @@ import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.PhotoCamera
+import com.sothuchi.app.ui.components.ReceiptThumb
+import com.sothuchi.app.ui.components.ReceiptViewer
+import com.sothuchi.app.ui.components.rememberPhotoPicker
 import com.sothuchi.app.ui.components.Caption
 import com.sothuchi.app.ui.components.PillToggle
 import com.sothuchi.app.ui.components.bleed
@@ -144,6 +148,13 @@ fun AddTxnScreen(
     val toCurrency = curOf(toWalletId)
     var date by rememberSaveable { mutableStateOf(editing?.date ?: LocalDate.now()) }
     var note by rememberSaveable { mutableStateOf(editing?.note ?: prefillNote) }
+    // The photo of the bill is filed under the entry's creation time, which a new entry gets here, before it exists.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val receiptKey = rememberSaveable { editing?.createdAt ?: System.currentTimeMillis() }
+    val receiptVersion = com.sothuchi.app.data.PhotoStore.version
+    val hasReceipt = remember(receiptVersion, receiptKey) { com.sothuchi.app.data.PhotoStore.receiptFile(context, receiptKey).exists() }
+    var viewReceipt by rememberSaveable { mutableStateOf(false) }
+    val receiptPicker = rememberPhotoPicker { uri -> com.sothuchi.app.data.PhotoStore.saveReceipt(context, receiptKey, uri) }
     var error by remember { mutableStateOf<String?>(null) }
     var pickDate by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -187,7 +198,7 @@ fun AddTxnScreen(
         if (saved) return
         if (error != null || w == null) { scope.launch { shaker.shake() }; return }
         saved = true
-        val base = editing ?: Txn(type = type, amount = 0, walletId = w, date = date)
+        val base = editing ?: Txn(type = type, amount = 0, walletId = w, date = date, createdAt = receiptKey)
         onSave(
             base.copy(
                 type = type, amount = amount.minor(decimals), walletId = w,
@@ -381,6 +392,30 @@ fun AddTxnScreen(
                         TextField(
                             note, { note = it.take(200) }, Modifier.fillMaxWidth(),
                             placeholder = { Text(tr("Add a note", "Thêm ghi chú")) }, singleLine = true,
+                            trailingIcon = if (type == TxnType.TRANSFER) null else ({
+                                // The bill photo lives next to the note, where it can always be reached.
+                                var menu by remember { mutableStateOf(false) }
+                                Box {
+                                    IconButton(onClick = { menu = true }) {
+                                        if (hasReceipt) ReceiptThumb(receiptKey, 32.dp)
+                                        else Icon(Icons.Outlined.PhotoCamera, tr("Bill photo", "Ảnh hóa đơn"), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                        if (hasReceipt) {
+                                            DropdownMenuItem(text = { Text(tr("View bill photo", "Xem ảnh hóa đơn")) }, onClick = { menu = false; viewReceipt = true })
+                                            DropdownMenuItem(text = { Text(tr("Retake", "Chụp lại")) }, onClick = { menu = false; receiptPicker.camera() })
+                                            DropdownMenuItem(text = { Text(tr("Pick another photo", "Chọn ảnh khác")) }, onClick = { menu = false; receiptPicker.gallery() })
+                                            DropdownMenuItem(
+                                                text = { Text(tr("Remove photo", "Xóa ảnh"), color = MaterialTheme.colorScheme.error) },
+                                                onClick = { menu = false; com.sothuchi.app.data.PhotoStore.deleteReceipt(context, receiptKey) },
+                                            )
+                                        } else {
+                                            DropdownMenuItem(text = { Text(tr("Take a photo of the bill", "Chụp hóa đơn")) }, onClick = { menu = false; receiptPicker.camera() })
+                                            DropdownMenuItem(text = { Text(tr("Pick a photo", "Chọn ảnh từ thư viện")) }, onClick = { menu = false; receiptPicker.gallery() })
+                                        }
+                                    }
+                                }
+                            }),
                             colors = TextFieldDefaults.colors(
                                 focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
                                 focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
@@ -389,6 +424,7 @@ fun AddTxnScreen(
                         )
                     }
                 }
+                if (viewReceipt) ReceiptViewer(receiptKey) { viewReceipt = false }
                 Spacer(Modifier.height(16.dp))
             }
         }

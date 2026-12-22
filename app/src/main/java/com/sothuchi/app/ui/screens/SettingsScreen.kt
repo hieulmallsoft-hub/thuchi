@@ -86,6 +86,7 @@ fun SettingsScreen(settings: Settings, snack: SnackbarHostState, sync: SyncState
     val msgUndoConvert = tr("Undo", "Hoàn tác")
     var pendingCurrency by remember { mutableStateOf<PendingCurrency?>(null) }
     var themeDialog by remember { mutableStateOf(false) }
+    var wallpaperSheet by remember { mutableStateOf(false) }
     var timeDialog by remember { mutableStateOf(false) }
     var pendingRestore by remember { mutableStateOf<String?>(null) }
     var confirmWipe by remember { mutableStateOf(false) }
@@ -179,6 +180,11 @@ fun SettingsScreen(settings: Settings, snack: SnackbarHostState, sync: SyncState
             Item(Icons.Outlined.DarkMode, tr("Theme", "Giao diện"), when (settings.theme) {
                 ThemePref.SYSTEM -> tr("Phone setting", "Theo điện thoại"); ThemePref.LIGHT -> tr("Light", "Sáng"); ThemePref.DARK -> tr("Dark", "Tối")
             }) { themeDialog = true }
+            Item(Icons.Outlined.Wallpaper, tr("Wallpaper", "Ảnh nền"), when {
+                com.sothuchi.app.data.Wallpaper.kind == "photo" -> tr("Your photo", "Ảnh của bạn")
+                com.sothuchi.app.data.Wallpaper.active -> tr("Soft colour", "Màu nhẹ")
+                else -> tr("None", "Mặc định")
+            }) { wallpaperSheet = true }
         }
 
         Group(tr("Reminder & security", "Nhắc nhở và bảo mật")) {
@@ -311,6 +317,8 @@ fun SettingsScreen(settings: Settings, snack: SnackbarHostState, sync: SyncState
             actions.relabel(settings.copy(language = v).lang)
         }
     }
+
+    if (wallpaperSheet) WallpaperSheet { wallpaperSheet = false }
 
     if (themeDialog) Choice(
         tr("Theme", "Giao diện"),

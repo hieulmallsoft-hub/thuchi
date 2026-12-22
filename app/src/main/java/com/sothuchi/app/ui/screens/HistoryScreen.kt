@@ -108,7 +108,7 @@ fun HistoryScreen(
                     }
                     categoryId?.takeIf { onBack == null }?.let { id ->
                         ChoicePill(
-                            "${cats[id]?.icon ?: ""} ${cats[id]?.name ?: "?"}", true,
+                            "${cats[id]?.icon?.glyph() ?: ""} ${cats[id]?.name ?: "?"}", true,
                             trailing = { Icon(Icons.Default.Close, tr("Remove filter", "Bỏ lọc"), Modifier.size(16.dp)) },
                         ) { categoryId = null }
                     }

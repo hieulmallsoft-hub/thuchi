@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Where the camera app puts a photo before it is copied into the app's own storage. -->
+    <cache-path name="camera" path="camera/" />
+</paths>

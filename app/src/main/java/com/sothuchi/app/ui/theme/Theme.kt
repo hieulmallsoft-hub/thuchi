@@ -103,7 +103,12 @@ private val Type = Typography().let { t ->
 val MoneyDisplay = TextStyle(fontFamily = Rounded, fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = (-1).sp, lineHeight = 52.sp)
 
 @Composable
-fun AppTheme(pref: ThemePref, content: @Composable () -> Unit) {
+/** The plain colour of the page in light or dark, for laying over a wallpaper. */
+fun pageColor(dark: Boolean): Color = if (dark) Dark.background else Light.background
+
+/** With a [wallpaper] the page colour turns clear, so the picture behind the screens shows through (cards keep their own colours). */
+@Composable
+fun AppTheme(pref: ThemePref, wallpaper: Boolean = false, content: @Composable () -> Unit) {
     val dark = when (pref) {
         ThemePref.SYSTEM -> isSystemInDarkTheme()
         ThemePref.LIGHT -> false
@@ -111,7 +116,7 @@ fun AppTheme(pref: ThemePref, content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(LocalDark provides dark) {
         MaterialTheme(
-            colorScheme = if (dark) Dark else Light,
+            colorScheme = (if (dark) Dark else Light).let { if (wallpaper) it.copy(background = Color.Transparent) else it },
             typography = Type,
             shapes = Shapes(
                 extraSmall = RoundedCornerShape(10.dp), small = RoundedCornerShape(14.dp), medium = RoundedCornerShape(20.dp),

@@ -118,6 +118,17 @@ fun CategoryDialog(
                 OutlinedTextField(name, { name = it.take(30) }, label = { Text(tr("Name", "Tên")) }, singleLine = true,
                     isError = duplicate, supportingText = if (duplicate) ({ Text(tr("That name is already used", "Tên này đã có rồi")) }) else null, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(12.dp))
+                // A picture of your own instead of an emoji: from the gallery or taken now.
+                val context = androidx.compose.ui.platform.LocalContext.current
+                val photo = com.sothuchi.app.ui.components.rememberPhotoPicker { uri ->
+                    com.sothuchi.app.data.PhotoStore.saveIcon(context, uri)?.let { icon = it }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconBubble(icon, 48.dp, color)
+                    OutlinedButton(onClick = photo.gallery, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(tr("Pick photo", "Chọn ảnh")) }
+                    OutlinedButton(onClick = photo.camera, contentPadding = PaddingValues(horizontal = 12.dp)) { Text(tr("Take photo", "Chụp ảnh")) }
+                }
+                Spacer(Modifier.height(12.dp))
                 IconColorPicker(icon, color, { icon = it }, { color = it })
                 if (onRestore != null) TextButton(onClick = onRestore) { Text(tr("Show it again", "Hiện lại")) }
                 if (onRemove != null && initial?.archived == false) TextButton(onClick = { confirmRemove = true }) { Text(tr("Delete", "Xóa"), color = MaterialTheme.colorScheme.error) }

@@ -312,7 +312,7 @@ fun HomeScreen(
                 } else statuses.take(3).forEach { s ->
                     Column(Modifier.padding(vertical = 8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(s.category.icon, fontSize = 18.sp)
+                            Text(s.category.icon.glyph(), fontSize = 18.sp)
                             Spacer(Modifier.width(10.dp))
                             Text(s.category.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1)
                             Text(

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -92,9 +93,19 @@ fun Modifier.bleed(horizontal: Dp = 0.dp, vertical: Dp = 0.dp): Modifier = layou
 fun IconBubble(icon: String, size: Dp = 40.dp, color: Long? = null) {
     val bg = if (color == null) MaterialTheme.colorScheme.surfaceVariant else Color(color).copy(alpha = 0.16f)
     Box(Modifier.size(size).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-        Text(icon, fontSize = (size.value * 0.46f).sp)
+        if (com.sothuchi.app.data.PhotoStore.isImageIcon(icon)) {
+            // A category with its own picture (taken or chosen from the gallery); a missing file shows a plain mark.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val photo by rememberPhoto(com.sothuchi.app.data.PhotoStore.iconFile(context, icon), 192)
+            val img = photo
+            if (img != null) androidx.compose.foundation.Image(img, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            else Text("🖼️", fontSize = (size.value * 0.46f).sp)
+        } else Text(icon, fontSize = (size.value * 0.46f).sp)
     }
 }
+
+/** An icon as text: the emoji itself, or a small picture mark where a category has its own photo (for places that can only show text). */
+fun String.glyph(): String = if (com.sothuchi.app.data.PhotoStore.isImageIcon(this)) "🖼️" else this
 
 /** Large page title used at the top of each tab. On a narrow screen [trailing] moves under it instead of cutting it. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -206,7 +217,11 @@ fun TxnRow(t: Txn, categories: Map<Long, Category>, wallets: Map<Long, Wallet>, 
         IconBubble(icon, 42.dp, if (t.type == TxnType.TRANSFER) null else cat?.color)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // A paperclip when a photo of the bill is attached.
+                if (t.createdAt in com.sothuchi.app.data.PhotoStore.keys) Text("  📎", fontSize = 13.sp)
+            }
             Spacer(Modifier.height(2.dp))
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

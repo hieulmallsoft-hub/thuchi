@@ -15,6 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import com.sothuchi.app.data.Gift
 import com.sothuchi.app.data.GiftEvent
 import com.sothuchi.app.domain.giftHint
@@ -27,6 +31,18 @@ import com.sothuchi.app.ui.tr
 import java.time.LocalDate
 import java.time.ZoneId
 
+private val GiveColor = Color(0xFFD9573F)
+private val GetColor = Color(0xFF2E8B57)
+
+private fun eventEmoji(e: GiftEvent) = when (e) {
+    GiftEvent.WEDDING -> "💒"
+    GiftEvent.FUNERAL -> "🕯️"
+    GiftEvent.BABY -> "👶"
+    GiftEvent.HOUSE -> "🏠"
+    GiftEvent.BIRTHDAY -> "🎂"
+    GiftEvent.OTHER -> "🎁"
+}
+
 /** The gift book: who was given to and who gave to me, for weddings, funerals and other occasions. Not part of the balances. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -35,10 +51,19 @@ fun GiftBookScreen(gifts: List<Gift>, currency: String, onSave: (Gift) -> Unit, 
     // null: closed. A Gift with id 0 is a new one, with the same fields as an old one is an edit.
     var form by remember { mutableStateOf<Gift?>(null) }
     var adding by remember { mutableStateOf(false) }
-    val byPerson = remember(gifts) {
-        val latest = giftPeople(gifts)
-        gifts.groupBy { it.person.trim().lowercase() }.values.sortedBy { group -> latest.indexOfFirst { it.equals(group.first().person.trim(), ignoreCase = true) } }
+    // Which gifts to list: all, only what I gave, or only what I received.
+    var show by remember { mutableStateOf<Boolean?>(null) }
+    var onlyEvent by remember { mutableStateOf<GiftEvent?>(null) }
+
+    val shown = remember(gifts, show, onlyEvent) { gifts.filter { (show == null || it.given == show) && (onlyEvent == null || it.event == onlyEvent) } }
+    val byPerson = remember(shown) {
+        val latest = giftPeople(shown)
+        shown.groupBy { it.person.trim().lowercase() }.values.sortedBy { group -> latest.indexOfFirst { it.equals(group.first().person.trim(), ignoreCase = true) } }
     }
+    // Totals in the app's own money (gifts in another currency are listed but not added in).
+    val inMain = gifts.filter { it.currency.isBlank() || it.currency == currency }
+    val gaveTotal = inMain.filter { it.given }.sumOf { it.amount }
+    val gotTotal = inMain.filter { !it.given }.sumOf { it.amount }
 
     Scaffold(
         topBar = { BackTopBar(tr("Gift book", "Sổ mừng"), onBack) },
@@ -56,37 +81,88 @@ fun GiftBookScreen(gifts: List<Gift>, currency: String, onSave: (Gift) -> Unit, 
         LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(20.dp, 4.dp, 20.dp, 110.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
                 HeroCard {
-                    Text(tr("Who gave what, and when", "Ai mừng gì, lúc nào"), style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(4.dp))
+                    Text(tr("Gifts in your life", "Tiền mừng của bạn"), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        tr("Keep the amounts you gave and received. When it's time to give back, the last amount is right here.",
-                            "Ghi số tiền mình đã mừng và đã nhận. Đến lúc đáp lễ, số lần trước hiện ngay ở đây."),
-                        style = MaterialTheme.typography.bodyMedium,
+                        tr("Who you gave to, who gave to you. Not counted in your wallets.", "Mình mừng ai, ai mừng mình. Không tính vào số dư ví."),
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        GiftTotal(Modifier.weight(1f), "↑", tr("I gave", "Mình đã mừng"), moneyIn(gaveTotal, currency), GiveColor)
+                        GiftTotal(Modifier.weight(1f), "↓", tr("I received", "Được mừng"), moneyIn(gotTotal, currency), GetColor)
+                    }
                 }
             }
-            if (byPerson.isEmpty()) item {
-                Text(
-                    tr("No gifts yet. Tap \"Record a gift\" after the next wedding or funeral.", "Chưa có ghi chép nào. Bấm \"Ghi mừng\" sau đám cưới hoặc đám hiếu tiếp theo."),
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
-                )
+            if (gifts.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(selected = show == null, onClick = { show = null }, label = { Text(tr("All", "Tất cả")) })
+                            FilterChip(selected = show == true, onClick = { show = true }, label = { Text(tr("I gave", "Mình mừng")) })
+                            FilterChip(selected = show == false, onClick = { show = false }, label = { Text(tr("I received", "Được mừng")) })
+                        }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GiftEvent.values().forEach { e ->
+                                FilterChip(selected = onlyEvent == e, onClick = { onlyEvent = if (onlyEvent == e) null else e }, label = { Text(eventEmoji(e) + " " + eventName(e, vi)) })
+                            }
+                        }
+                    }
+                }
+            }
+            if (gifts.isEmpty()) item {
+                EmptyState("🎁", tr("No gifts yet. Tap \"Record a gift\" after the next wedding or funeral.", "Chưa có ghi chép nào. Bấm \"Ghi mừng\" sau đám cưới hoặc đám hiếu tiếp theo."))
+            } else if (byPerson.isEmpty()) item {
+                Text(tr("Nothing matches this filter.", "Không có ghi chép nào khớp bộ lọc."), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(8.dp))
             }
             items(byPerson, key = { it.first().person.trim().lowercase() }) { group ->
+                val sorted = group.sortedWith(compareByDescending<Gift> { it.date }.thenByDescending { it.createdAt })
+                // The latest thing between us was them giving: time to give back.
+                val owe = sorted.firstOrNull()?.takeIf { !it.given }
+                val name = group.first().person.trim()
                 SectionCard(padding = 14.dp) {
-                    Text(group.first().person.trim(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    group.forEach { g ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(42.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center,
+                        ) { Text(name.take(1).uppercase(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                            Text(
+                                tr("${group.size} times", "${group.size} lần"),
+                                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (owe != null) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "💌 " + tr("Time to give back: they gave ", "Nên đáp lễ: họ đã mừng ") + moneyIn(owe.amount, owe.currency),
+                            style = MaterialTheme.typography.labelLarge, color = GiveColor,
+                            modifier = Modifier.clip(RoundedCornerShape(50)).background(GiveColor.copy(alpha = 0.10f)).padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    sorted.forEach { g ->
                         Row(
-                            Modifier.fillMaxWidth().clickable { form = g }.padding(vertical = 8.dp),
+                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { form = g }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            IconBubble(eventEmoji(g.event), 38.dp)
+                            Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
+                                Text(eventName(g.event, vi), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                                 Text(
-                                    (if (g.given) tr("I gave", "Mình mừng") else tr("Received", "Được mừng")) + " · " + eventName(g.event, vi),
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    (if (g.given) tr("I gave", "Mình mừng") else tr("Received", "Được mừng")) + " · " + dayLabel(g.date, vi) +
+                                        (if (g.note.isNotBlank()) " · " + g.note else ""),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 )
-                                Text(dayLabel(g.date, vi), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            Text(moneyIn(g.amount, g.currency), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                (if (g.given) "↑ " else "↓ ") + moneyIn(g.amount, g.currency),
+                                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = if (g.given) GiveColor else GetColor,
+                            )
                         }
                     }
                 }
@@ -96,6 +172,14 @@ fun GiftBookScreen(gifts: List<Gift>, currency: String, onSave: (Gift) -> Unit, 
 
     if (adding) GiftForm(null, gifts, currency, onSave, onDelete, onDismiss = { adding = false })
     form?.let { GiftForm(it, gifts, currency, onSave, onDelete, onDismiss = { form = null }) }
+}
+
+@Composable
+private fun GiftTotal(modifier: Modifier, arrow: String, label: String, value: String, color: Color) {
+    Column(modifier.clip(MaterialTheme.shapes.medium).background(color.copy(alpha = 0.10f)).padding(12.dp)) {
+        Text("$arrow $label", style = MaterialTheme.typography.labelMedium, color = color, fontWeight = FontWeight.SemiBold)
+        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
 }
 
 @Composable
@@ -128,72 +212,81 @@ private fun GiftForm(
     val suggestions = remember(gifts) { giftPeople(gifts) }.filter { it.isNotBlank() && !it.equals(name.trim(), ignoreCase = true) }.take(6)
     val canSave = name.isNotBlank() && amount > 0
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) tr("Record a gift", "Ghi mừng") else tr("Edit", "Sửa")) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = given, onClick = { given = true }, label = { Text(tr("I gave", "Mình mừng")) })
-                    FilterChip(selected = !given, onClick = { given = false }, label = { Text(tr("I received", "Được mừng")) })
-                }
-                OutlinedTextField(
-                    value = name, onValueChange = { name = it },
-                    label = { Text(tr("Name", "Tên người")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                )
-                if (suggestions.isNotEmpty() && name.isBlank()) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        suggestions.forEach { s -> AssistChip(onClick = { name = s }, label = { Text(s) }) }
-                    }
-                }
-                val last = if (given) hint.lastGiven else hint.lastReceived
-                val other = if (given) hint.lastReceived else hint.lastGiven
-                if (name.isNotBlank() && (last != null || other != null)) {
-                    SectionCard(padding = 12.dp) {
-                        last?.let { g ->
-                            Text(
-                                tr("Last time you gave", "Lần trước bạn mừng") + ": " + moneyIn(g.amount, g.currency) + " · " + eventName(g.event, vi),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            TextButton(onClick = { amount = g.amount }) { Text(tr("Use this amount", "Dùng số này")) }
-                        }
-                        other?.let { g ->
-                            Text(
-                                (if (given) tr("They gave you", "Người ấy mừng bạn") else tr("You gave them", "Bạn đã mừng người ấy")) + ": " +
-                                    moneyIn(g.amount, g.currency) + " · " + eventName(g.event, vi),
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
-                }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surface) {
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(if (existing == null) tr("Record a gift", "Ghi mừng") else tr("Edit", "Sửa"), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            PillToggle(listOf(true to tr("I gave", "Mình mừng"), false to tr("I received", "Được mừng")), given, { given = it })
+            OutlinedTextField(
+                value = name, onValueChange = { name = it },
+                label = { Text(tr("Who?", "Của ai?")) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+            if (suggestions.isNotEmpty() && name.isBlank()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    GiftEvent.values().forEach { e ->
-                        FilterChip(selected = event == e, onClick = { event = e }, label = { Text(eventName(e, vi)) })
-                    }
-                }
-                MoneyField(amount, { amount = it }, tr("Amount", "Số tiền"), Modifier.fillMaxWidth())
-                TextButton(onClick = { showDate = true }) { Text(dayLabel(date, vi)) }
-                OutlinedTextField(
-                    value = note, onValueChange = { note = it },
-                    label = { Text(tr("Note", "Ghi chú")) }, modifier = Modifier.fillMaxWidth(),
-                )
-                if (existing != null) {
-                    TextButton(onClick = { onDelete(existing); onDismiss() }) { Text(tr("Delete", "Xóa"), color = MaterialTheme.colorScheme.error) }
+                    suggestions.forEach { s -> AssistChip(onClick = { name = s }, label = { Text(s) }) }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = canSave, onClick = {
-                onSave(Gift(
-                    id = existing?.id ?: 0, person = name.trim(), given = given, amount = amount,
-                    currency = existing?.currency?.ifBlank { currency } ?: currency, event = event, date = date,
-                    note = note.trim(), createdAt = existing?.createdAt ?: System.currentTimeMillis(),
-                ))
-                onDismiss()
-            }) { Text(tr("Save", "Lưu")) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "Hủy")) } },
-    )
+            val last = if (given) hint.lastGiven else hint.lastReceived
+            val other = if (given) hint.lastReceived else hint.lastGiven
+            if (name.isNotBlank() && (last != null || other != null)) {
+                SectionCard(padding = 12.dp) {
+                    other?.let { g ->
+                        Text(
+                            (if (given) tr("They gave you last time: ", "Lần trước họ mừng bạn: ") else tr("You gave them last time: ", "Lần trước bạn mừng họ: ")) +
+                                moneyIn(g.amount, g.currency) + " · " + eventName(g.event, vi),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(onClick = { amount = g.amount }) { Text(tr("Give the same amount", "Mừng lại bằng số này")) }
+                    }
+                    last?.let { g ->
+                        Text(
+                            (if (given) tr("Last time you gave: ", "Lần trước bạn mừng: ") else tr("Last time they gave: ", "Lần trước họ mừng: ")) +
+                                moneyIn(g.amount, g.currency) + " · " + eventName(g.event, vi),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+            Text(tr("Occasion", "Dịp"), style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GiftEvent.values().forEach { e ->
+                    FilterChip(selected = event == e, onClick = { event = e }, label = { Text(eventEmoji(e) + " " + eventName(e, vi)) })
+                }
+            }
+            MoneyField(amount, { amount = it }, tr("Amount", "Số tiền"), Modifier.fillMaxWidth())
+            // The sums people usually give.
+            if (currency == "VND") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(100_000L, 200_000L, 300_000L, 500_000L, 1_000_000L, 2_000_000L).forEach { v ->
+                        AssistChip(onClick = { amount = v }, label = { Text(moneyIn(v, currency)) })
+                    }
+                }
+            }
+            TextButton(onClick = { showDate = true }) { Text("📅  " + dayLabel(date, vi)) }
+            OutlinedTextField(
+                value = note, onValueChange = { note = it },
+                label = { Text(tr("Note", "Ghi chú")) }, modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                enabled = canSave, modifier = Modifier.fillMaxWidth().height(52.dp),
+                onClick = {
+                    onSave(Gift(
+                        id = existing?.id ?: 0, person = name.trim(), given = given, amount = amount,
+                        currency = existing?.currency?.ifBlank { currency } ?: currency, event = event, date = date,
+                        note = note.trim(), createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                    ))
+                    onDismiss()
+                },
+            ) { Text(tr("Save", "Lưu")) }
+            if (existing != null) {
+                TextButton(onClick = { onDelete(existing); onDismiss() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text(tr("Delete", "Xóa"), color = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
 
     if (showDate) {
         val state = rememberDatePickerState(initialSelectedDateMillis = date.atStartOfDay(ZoneId.of("UTC")).toInstant().toEpochMilli())

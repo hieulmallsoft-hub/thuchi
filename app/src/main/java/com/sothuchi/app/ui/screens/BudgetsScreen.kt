@@ -130,7 +130,7 @@ private fun BudgetDialog(
     var limit by remember { mutableStateOf(current) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (category == null) tr("New budget", "Thêm ngân sách") else category.icon + " " + category.name) },
+        title = { Text(if (category == null) tr("New budget", "Thêm ngân sách") else category.icon.glyph() + " " + category.name) },
         text = {
             Column {
                 if (choices.isEmpty()) {
@@ -145,7 +145,7 @@ private fun BudgetDialog(
                         Modifier.heightIn(max = 260.dp).verticalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        choices.forEach { c -> ChoicePill("${c.icon} ${c.name}", picked?.id == c.id) { picked = c } }
+                        choices.forEach { c -> ChoicePill("${c.icon.glyph()} ${c.name}", picked?.id == c.id) { picked = c } }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
