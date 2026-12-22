@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.YearMonth
@@ -47,6 +48,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val cloud = Cloud(app)
+
+    /** Voice entries left per account (a few free, then one per rewarded ad). */
+    val voiceQuota = com.sothuchi.app.data.VoiceQuota(app)
+    /** Whose voice entries count now: the signed-in account, or the shared local key. */
+    val voiceAccount: StateFlow<String> = cloud.account()
+        .map { it?.uid ?: com.sothuchi.app.data.VoiceQuota.LOCAL }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.sothuchi.app.data.VoiceQuota.LOCAL)
     val sync = SyncEngine(app, cloud, dao, data, viewModelScope)
 
     /** What the cat on the overview reacts to. */

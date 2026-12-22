@@ -18,6 +18,7 @@ import com.sothuchi.app.data.Wallpaper
 import com.sothuchi.app.domain.Achievement
 import com.sothuchi.app.domain.earned
 import com.sothuchi.app.ui.voice.VoiceScreen
+import com.sothuchi.app.ui.voice.VoiceAdDialog
 import com.sothuchi.app.ui.fx.AchievementUnlock
 import com.sothuchi.app.ui.fx.CatPeek
 import com.sothuchi.app.ui.fx.CatLoading
@@ -160,6 +161,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        com.google.android.gms.ads.MobileAds.initialize(this)
         // Rotating or switching theme recreates the activity: keep the unlocked state instead of asking again.
         // A restore long after the save (the process was killed in the background) locks again.
         val savedAt = savedInstanceState?.getLong(KEY_SAVED_AT, 0L) ?: 0L
@@ -289,6 +291,8 @@ class MainActivity : FragmentActivity() {
         var savedToBalance by rememberSaveable { mutableStateOf(false) }
         // The add menu that fans out of the "+" button.
         var fan by remember { mutableStateOf(false) }
+        var voiceAd by remember { mutableStateOf(false) }
+        val voiceNoAd = tr("No ad is ready right now. Try again in a moment.", "Chưa có quảng cáo lúc này, thử lại sau ít phút nhé.")
         BackHandler(enabled = fan) { fan = false }
         // The paw sweep is a treat, not a habit: only when coming to Overview or Reports from another tab, and
         // at most once every PAW_EVERY_MS.
@@ -564,7 +568,32 @@ class MainActivity : FragmentActivity() {
             AddFan(
                 fan, (bars.calculateBottomPadding() - BUTTON_RISE).coerceAtLeast(0.dp), onDismiss = { fan = false },
                 onPick = { type -> fan = false; nav.open("${R_.ADD}?type=${type.name}") },
-                onVoice = { fan = false; nav.open(R_.VOICE) },
+                onVoice = {
+                    fan = false
+                    // Each account's first uses are free; after that, one ad buys one more.
+                    if (vm.voiceQuota.spend(vm.voiceAccount.value)) nav.open(R_.VOICE) else voiceAd = true
+                },
+            )
+            if (voiceAd) VoiceAdDialog(
+                onLater = { voiceAd = false },
+                onWatch = {
+                    voiceAd = false
+                    val account = vm.voiceAccount.value
+                    com.sothuchi.app.ads.RewardedVoice.load(this@MainActivity) { ready ->
+                        if (!ready) {
+                            android.widget.Toast.makeText(this@MainActivity, voiceNoAd, android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            com.sothuchi.app.ads.RewardedVoice.show(
+                                this@MainActivity,
+                                onEarned = {
+                                    vm.voiceQuota.addBonus(account)
+                                    if (vm.voiceQuota.spend(account)) nav.open(R_.VOICE)
+                                },
+                                onFailed = { android.widget.Toast.makeText(this@MainActivity, voiceNoAd, android.widget.Toast.LENGTH_SHORT).show() },
+                            )
+                        }
+                    }
+                },
             )
             sync.conflict?.let { ConflictDialog(it.phoneEntries, it.accountEntries, vm.sync::keepPhone, vm.sync::keepAccount, vm.sync::later) }
             // A tapped reminder asks for the new-entry screen. Here, not higher up: on a cold start the data is still
