@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,7 +46,6 @@ import com.sothuchi.app.ui.components.ReceiptViewer
 import com.sothuchi.app.ui.components.rememberPhotoPicker
 import com.sothuchi.app.ui.components.Caption
 import com.sothuchi.app.ui.components.PillToggle
-import com.sothuchi.app.ui.components.bleed
 import com.sothuchi.app.ui.components.softCard
 import com.sothuchi.app.ui.theme.MoneyDisplay
 import androidx.compose.foundation.background
@@ -63,6 +62,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
@@ -310,10 +310,11 @@ fun AddTxnScreen(
                                 )
                             }
                             Spacer(Modifier.height(6.dp))
-                            // Two rows that scroll sideways: every category stays one tap away without pushing the rest down.
-                            LazyHorizontalGrid(
-                                GridCells.Fixed(if (compact) 1 else 2), state = catGrid, modifier = Modifier.height(if (compact) 90.dp else 184.dp).bleed(horizontal = 20.dp),
-                                contentPadding = PaddingValues(horizontal = 20.dp),
+                            // Four to a row, all visible at once; the grid is exactly as tall as its rows (Add counts as one).
+                            val catRows = (cats.size + 1 + 3) / 4
+                            LazyVerticalGrid(
+                                GridCells.Fixed(4), state = catGrid, userScrollEnabled = false,
+                                modifier = Modifier.fillMaxWidth().height((catRows * 98).dp),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 itemsIndexed(cats, key = { _, c -> c.id }) { i, c ->
@@ -367,16 +368,16 @@ fun AddTxnScreen(
                                     }
                                 }
                             }
-                            Spacer(Modifier.height(12.dp))
-                            Column(Modifier.fillMaxWidth().softCard(MaterialTheme.shapes.medium)) {
-                                WalletPicker(tr("Wallet", "Ví"), activeWallets, walletId, nativeBalances(data)) { walletId = it }
-                            }
                         }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                // Date and note share one card, like the rows of a form.
+                // Wallet, date and note share one card, like the rows of a form.
                 Column(Modifier.fillMaxWidth().softCard(MaterialTheme.shapes.medium)) {
+                    if (type != TxnType.TRANSFER) {
+                        WalletPicker(tr("Wallet", "Ví"), activeWallets, walletId, nativeBalances(data)) { walletId = it }
+                        HorizontalDivider(Modifier.padding(start = 48.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    }
                     Row(
                         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
@@ -429,13 +430,9 @@ fun AddTxnScreen(
             }
         }
         val padSheet: @Composable (Modifier) -> Unit = { modifier ->
-            // Pad and save, on a white sheet.
-            Column(
-                modifier
-                    .softCard(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                    .navigationBarsPadding()
-                    .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 12.dp),
-            ) {
+            // Pad and save, on the page itself, as in the reference design.
+            Column(modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 8.dp)) {
+            Column(Modifier.fillMaxWidth()) {
                 AnimatedVisibility(error != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     Text(
                         error ?: "", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
@@ -444,13 +441,13 @@ fun AddTxnScreen(
                 }
                 AnimatedVisibility(!typing, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                     Column {
-                        Keypad({ focus.clearFocus(); amount = amount.press(it, decimals); error = null }, keyHeight = if (compact) 42.dp else 54.dp, decimals = decimals > 0)
-                        Spacer(Modifier.height(10.dp))
+                        Keypad({ focus.clearFocus(); amount = amount.press(it, decimals); error = null }, keyHeight = 44.dp, decimals = decimals > 0)
+                        Spacer(Modifier.height(8.dp))
                     }
                 }
                 val saveColor by animateColorAsState(if (saved) Green else MaterialTheme.colorScheme.primary, Motion.micro(), label = "saveColor")
                 Button(
-                    onClick = ::save, modifier = Modifier.fillMaxWidth().height(if (compact) 46.dp else 54.dp),
+                    onClick = ::save, modifier = Modifier.fillMaxWidth().height(if (compact) 42.dp else 46.dp),
                     shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = saveColor, disabledContainerColor = saveColor),
                 ) {
@@ -463,6 +460,7 @@ fun AddTxnScreen(
                     }
                 }
             }
+            }
         }
         if (landscape) Row(Modifier.padding(pad).fillMaxSize().imePadding()) {
             Column(Modifier.weight(1f).fillMaxHeight().navigationBarsPadding()) {
@@ -474,7 +472,14 @@ fun AddTxnScreen(
         } else Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
             typeToggle()
             amountDisplay()
-            form(Modifier.weight(1f))
+            // The form scrolls under a soft fade just above the pad, so it's clear there's more below.
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                form(Modifier.fillMaxSize())
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(28.dp)
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, MaterialTheme.colorScheme.background))),
+                )
+            }
             padSheet(Modifier.fillMaxWidth())
         }
     }

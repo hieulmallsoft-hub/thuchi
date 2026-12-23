@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -64,7 +65,8 @@ fun WallpaperSheet(onDismiss: () -> Unit) {
             }
 
             Text(tr("Soft colours", "Màu nền nhẹ"), style = MaterialTheme.typography.labelLarge)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Scrolls sideways, so every colour stays reachable on a narrow phone.
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 // "None": the plain page.
                 Swatch(selected = Wallpaper.kind == "none", Modifier.background(MaterialTheme.colorScheme.surfaceVariant)) { Wallpaper.clear(context) }
                 WallpaperPresets.indices.forEach { n ->

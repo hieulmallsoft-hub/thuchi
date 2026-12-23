@@ -288,15 +288,6 @@ fun WalletOpening(open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modi
             Modifier.align(Alignment.BottomCenter).size(width = 104.dp, height = 76.dp)
                 .background(dark, RoundedCornerShape(16.dp)).border(2.5.dp, Ink, RoundedCornerShape(16.dp)),
         )
-        // Coins rise out of it and fall back in when it closes.
-        for ((i, dx) in listOf(-26, 0, 26).withIndex()) {
-            val rise = (f * (30 + 8 * (i % 2))).dp
-            Box(
-                Modifier.align(Alignment.BottomCenter).offset(x = dx.dp, y = (-34).dp - rise)
-                    .size(24.dp).graphicsLayer { alpha = min(1f, f * 2f); scaleX = 0.6f + 0.4f * f; scaleY = 0.6f + 0.4f * f }
-                    .background(Gold, CircleShape).border(2.5.dp, GoldEdge, CircleShape),
-            )
-        }
         // The front pocket.
         Box(
             Modifier.align(Alignment.BottomCenter).size(width = 104.dp, height = 52.dp)
@@ -314,6 +305,15 @@ fun WalletOpening(open: Boolean, onToggle: () -> Unit, modifier: Modifier = Modi
                 .background(Color(0xFFEF8A7A), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 22.dp, bottomEnd = 22.dp))
                 .border(2.5.dp, Ink, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 22.dp, bottomEnd = 22.dp)),
         )
+        // Coins rise out of the wallet, in front of the folded flap, and fall back in when it closes.
+        for ((i, dx) in listOf(-26, 0, 26).withIndex()) {
+            val rise = (f * (34 + 4 * (i % 2))).dp
+            Box(
+                Modifier.align(Alignment.BottomCenter).offset(x = dx.dp, y = (-34).dp - rise)
+                    .size(24.dp).graphicsLayer { alpha = min(1f, f * 2f); scaleX = 0.6f + 0.4f * f; scaleY = 0.6f + 0.4f * f }
+                    .background(Gold, CircleShape).border(2.5.dp, GoldEdge, CircleShape),
+            )
+        }
         Box(
             Modifier.align(Alignment.BottomCenter).offset(y = (-36).dp).size(14.dp).graphicsLayer { alpha = 1f - min(1f, f * 3f) }
                 .background(Gold, CircleShape).border(2.dp, Ink, CircleShape),
