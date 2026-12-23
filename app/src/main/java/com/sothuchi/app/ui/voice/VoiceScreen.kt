@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -87,6 +88,9 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
     var level by remember { mutableFloatStateOf(0f) }
     var failure by remember { mutableStateOf("") }
     var session by remember { mutableStateOf(0) }
+    // After "Done" the recogniser still needs a moment to finish the sentence and send back the final text.
+    // The screen keeps saying it is listening to the person's voice until the answer arrives.
+    var finishing by remember { mutableStateOf(false) }
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
     // The language the person SPEAKS, which is not always the language of the screens: a phone set to English
     // still hears "ăn phở 50 nghìn" wrongly if it listens for English. Remembered between visits.
@@ -119,6 +123,7 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
             override fun onEndOfSpeech() { level = 0f }
             override fun onError(error: Int) {
                 level = 0f
+                finishing = false
                 phase = Phase.FAILED
                 failure = when (error) {
                     SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT, SpeechRecognizer.ERROR_SERVER -> msgNetwork
@@ -134,7 +139,7 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
                 val guesses = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }
                 val said = guesses.firstOrNull { parseVoice(it, emptyList()).amount > 0 } ?: guesses.firstOrNull()
                 if (!said.isNullOrBlank()) heard(said)
-                else { phase = Phase.FAILED; failure = msgNoMatch }
+                else { finishing = false; phase = Phase.FAILED; failure = msgNoMatch }
             }
             override fun onPartialResults(partialResults: Bundle?) {
                 partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
@@ -142,6 +147,7 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
         partial = ""
+        finishing = false
         phase = Phase.LISTENING
         rec.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -159,6 +165,19 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
             recognizer = null
             rec.stopListening()
             rec.destroy()
+        }
+    }
+
+    // Safety net: if the service never answers after "Done", say so instead of waiting for ever.
+    LaunchedEffect(finishing) {
+        if (finishing) {
+            kotlinx.coroutines.delay(12_000)
+            if (finishing && phase == Phase.LISTENING) {
+                recognizer?.cancel()
+                finishing = false
+                failure = msgNoMatch
+                phase = Phase.FAILED
+            }
         }
     }
 
@@ -215,7 +234,7 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
         Spacer(Modifier.height(12.dp))
         if (phase == Phase.LISTENING) {
             Text(
-                tr("Listening…", "Đang nghe…"),
+                tr("Listening to your voice…", "Đang lắng nghe giọng của bạn…"),
                 style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
             )
             Surface(
@@ -225,7 +244,7 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
             ) {
                 Box(Modifier.padding(16.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        partial.ifBlank { tr("Speak now", "Cứ nói đi") },
+                        partial.ifBlank { if (finishing) "…" else tr("Speak now", "Cứ nói đi") },
                         style = MaterialTheme.typography.titleLarge,
                         color = if (partial.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center,
@@ -255,10 +274,14 @@ fun VoiceScreen(onHeard: (String) -> Unit, onTyping: () -> Unit, onBack: () -> U
             TextButton(onClick = onTyping, modifier = Modifier.weight(1f)) { Text(tr("Type it instead", "Nhập bằng tay")) }
             if (phase == Phase.LISTENING) {
                 Button(
-                    onClick = { recognizer?.stopListening() },
+                    onClick = { if (!finishing) { finishing = true; recognizer?.stopListening() } },
+                    enabled = !finishing,
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.weight(1f),
-                ) { Text(tr("Done", "Xong")) }
+                ) {
+                    if (finishing) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
+                    else Text(tr("Done", "Xong"))
+                }
             }
         }
     }

@@ -24,7 +24,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.SoThuChi">
-        <!-- AdMob app ID for Mewney (Android, package com.sothuchi.app). -->
+        <!-- AdMob app ID for Mewney (Android, package com.mewney.moneynote). -->
         <meta-data
             android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-6440341024544634~8117983849" />

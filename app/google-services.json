@@ -37,6 +37,43 @@
     },
     {
       "client_info": {
+        "mobilesdk_app_id": "1:990918284398:android:1e1970c11e04b91378427f",
+        "android_client_info": {
+          "package_name": "com.mewney.moneynote"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "990918284398-a6431172o79ri5obmuca6oqb03qibk9n.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.mewney.moneynote",
+            "certificate_hash": "98414ee33cc23f41401b5c1aa4aed3f343e06b40"
+          }
+        },
+        {
+          "client_id": "990918284398-hd4cm1ua26gren7gk9ikgh5godm9qla7.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDI-QqhpwRAMKnNybN5I1gk7dhB56eYQi4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "990918284398-hd4cm1ua26gren7gk9ikgh5godm9qla7.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "client_info": {
         "mobilesdk_app_id": "1:990918284398:android:e45fa71c1b32ba3678427f",
         "android_client_info": {
           "package_name": "com.sothuchi.app"

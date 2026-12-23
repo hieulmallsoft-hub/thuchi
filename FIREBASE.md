@@ -5,7 +5,7 @@ App chạy bình thường khi chưa làm các bước này. Màn "Tài khoản"
 ## Trên Firebase Console (https://console.firebase.google.com)
 
 1. **Tạo dự án** (gói Spark miễn phí là đủ). Không cần bật Google Analytics.
-2. **Thêm app Android** với package name `com.sothuchi.app`.
+2. **Thêm app Android** với package name `com.mewney.moneynote`.
 3. **Thêm dấu vân tay SHA-1** của máy build (bắt buộc cho đăng nhập Google). Lấy bằng lệnh:
 
    ```

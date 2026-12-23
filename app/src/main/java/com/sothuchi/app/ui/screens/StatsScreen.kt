@@ -105,6 +105,8 @@ fun StatsScreen(data: Snapshot, unlocked: Set<String> = emptySet(), onCategory: 
                 }
             }
         }
+        Spacer(Modifier.height(14.dp))
+        BannerAdCard()
     }
 }
 

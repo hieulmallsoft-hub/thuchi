@@ -78,6 +78,8 @@ fun HistoryScreen(
     val income = list.filter { it.type == TxnType.INCOME }.sumOf { it.amount }
     val expense = list.filter { it.type == TxnType.EXPENSE }.sumOf { it.amount }
     val byDay = list.groupBy { it.date }
+    // One native ad between the days, only on the History tab, not while searching, and not on a nearly empty month.
+    val nativeAd = rememberNativeAd(enabled = onBack == null && !searching && list.size >= 4)
 
     LazyColumn(contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = if (onBack == null) 24.dp else 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -155,6 +157,10 @@ fun HistoryScreen(
                         key(t.id) { SwipeToDelete({ onDelete(t) }) { row() } }
                     },
                 )
+                if (nativeAd != null && !searching && index == minOf(1, byDay.size - 1)) {
+                    Spacer(Modifier.height(10.dp))
+                    NativeAdCard(nativeAd)
+                }
             }
         }
     }

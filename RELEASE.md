@@ -21,7 +21,7 @@ Lấy SHA-1 và SHA-256 của keystore:
 
     keytool -list -v -keystore sothuchi-upload.jks -alias upload
 
-Thêm cả hai vào Firebase Console > Project settings > app Android `com.sothuchi.app`.
+Thêm cả hai vào Firebase Console > Project settings > app Android `com.mewney.moneynote`.
 Nếu dùng Play App Signing, thêm cả SHA của "App signing key" trong Play Console > App integrity.
 Tải lại `google-services.json` nếu console yêu cầu.
 
